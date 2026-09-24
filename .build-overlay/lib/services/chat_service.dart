@@ -1,0 +1,270 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../models/conversation.dart';
+import '../models/message.dart';
+import '../models/profile.dart';
+
+class ChatService {
+  ChatService({SupabaseClient? client})
+      : _client = client ?? Supabase.instance.client;
+
+  final SupabaseClient _client;
+
+  String get _userId {
+    final id = _client.auth.currentUser?.id;
+    if (id == null) throw StateError('Sessão não encontrada.');
+    return id;
+  }
+
+  Stream<List<ConversationSummary>> watchConversationSummaries() {
+    late final StreamController<List<ConversationSummary>> controller;
+    RealtimeChannel? channel;
+    Timer? debounce;
+
+    Future<void> reload() async {
+      try {
+        final data = await _client.rpc('get_my_conversations');
+        final rows = (data as List<dynamic>)
+            .cast<Map<String, dynamic>>()
+            .map(ConversationSummary.fromMap)
+            .toList(growable: false);
+        if (!controller.isClosed) controller.add(rows);
+      } catch (error, stackTrace) {
+        if (!controller.isClosed) controller.addError(error, stackTrace);
+      }
+    }
+
+    void scheduleReload() {
+      debounce?.cancel();
+      debounce = Timer(const Duration(milliseconds: 180), reload);
+    }
+
+    controller = StreamController<List<ConversationSummary>>(
+      onListen: () {
+        channel = _client
+            .channel('conversation-list-$_userId')
+            .onPostgresChanges(
+              event: PostgresChangeEvent.all,
+              schema: 'public',
+              table: 'messages',
+              callback: (_) => scheduleReload(),
+            )
+            .onPostgresChanges(
+              event: PostgresChangeEvent.all,
+              schema: 'public',
+              table: 'conversation_members',
+              callback: (_) => scheduleReload(),
+            )
+            .onPostgresChanges(
+              event: PostgresChangeEvent.update,
+              schema: 'public',
+              table: 'conversations',
+              callback: (_) => scheduleReload(),
+            )
+            .subscribe();
+        reload();
+      },
+      onCancel: () async {
+        debounce?.cancel();
+        final currentChannel = channel;
+        if (currentChannel != null) {
+          await _client.removeChannel(currentChannel);
+        }
+      },
+    );
+
+    return controller.stream;
+  }
+
+  Stream<List<ChatMessage>> watchMessages(String conversationId) {
+    return _client
+        .from('messages')
+        .stream(primaryKey: ['id'])
+        .eq('conversation_id', conversationId)
+        .order('created_at')
+        .map(
+          (rows) => rows
+              .map(ChatMessage.fromMap)
+              .toList(growable: false),
+        );
+  }
+
+  Future<void> sendTextMessage({
+    required String conversationId,
+    required String body,
+    String? replyToId,
+  }) async {
+    final cleanBody = body.trim();
+    if (cleanBody.isEmpty) return;
+    await _client.from('messages').insert({
+      'conversation_id': conversationId,
+      'sender_id': _userId,
+      'message_type': 'text',
+      'body': cleanBody,
+      'reply_to_id': replyToId,
+    });
+  }
+
+  Future<void> sendAttachment({
+    required String conversationId,
+    required Uint8List bytes,
+    required String fileName,
+    required String mimeType,
+    required String messageType,
+    String? caption,
+  }) async {
+    if (bytes.isEmpty || bytes.length > 20 * 1024 * 1024) {
+      throw ArgumentError('O arquivo deve ter no máximo 20 MB.');
+    }
+    final safeName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final path = '$conversationId/$_userId/${DateTime.now().microsecondsSinceEpoch}_$safeName';
+    await _client.storage.from('chat-media').uploadBinary(
+      path,
+      bytes,
+      fileOptions: FileOptions(contentType: mimeType, upsert: false),
+    );
+    try {
+      await _client.from('messages').insert({
+        'conversation_id': conversationId,
+        'sender_id': _userId,
+        'message_type': messageType,
+        'body': caption?.trim(),
+        'attachment_path': path,
+        'attachment_name': safeName,
+        'attachment_mime': mimeType,
+        'attachment_size': bytes.length,
+      });
+    } catch (_) {
+      await _client.storage.from('chat-media').remove([path]);
+      rethrow;
+    }
+  }
+
+  Future<String> createAttachmentUrl(String path) async {
+    return _client.storage.from('chat-media').createSignedUrl(path, 900);
+  }
+
+  Future<void> editMessage(String messageId, String body) async {
+    final cleanBody = body.trim();
+    if (cleanBody.isEmpty) return;
+    await _client.from('messages').update({
+      'body': cleanBody,
+      'edited_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', messageId);
+  }
+
+  Future<void> deleteMessage(String messageId) async {
+    await _client.from('messages').update({
+      'body': null,
+      'deleted_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', messageId);
+  }
+
+  Future<void> toggleReaction(String messageId, String emoji) async {
+    final existing = await _client
+        .from('message_reactions')
+        .select('message_id')
+        .eq('message_id', messageId)
+        .eq('user_id', _userId)
+        .eq('emoji', emoji)
+        .maybeSingle();
+    if (existing == null) {
+      await _client.from('message_reactions').insert({
+        'message_id': messageId,
+        'user_id': _userId,
+        'emoji': emoji,
+      });
+    } else {
+      await _client
+          .from('message_reactions')
+          .delete()
+          .eq('message_id', messageId)
+          .eq('user_id', _userId)
+          .eq('emoji', emoji);
+    }
+  }
+
+  Future<String> createGroup({
+    required String title,
+    required List<String> memberIds,
+  }) async {
+    final result = await _client.rpc('create_group_conversation', params: {
+      'group_title': title.trim(),
+      'member_ids': memberIds,
+    });
+    return result.toString();
+  }
+
+  Future<void> setMuted(String conversationId, bool muted) async {
+    await _client.from('conversation_members').update({
+      'muted_until': muted
+          ? DateTime.now().toUtc().add(const Duration(days: 3650)).toIso8601String()
+          : null,
+    }).eq('conversation_id', conversationId).eq('user_id', _userId);
+  }
+
+  Future<void> archiveConversation(String conversationId) async {
+    await _client.from('conversation_members').update({
+      'archived_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('conversation_id', conversationId).eq('user_id', _userId);
+  }
+
+  Future<void> blockUser(String blockedUserId) async {
+    await _client.from('blocked_users').upsert({
+      'blocker_id': _userId,
+      'blocked_id': blockedUserId,
+    });
+  }
+
+  Future<void> markConversationRead(String conversationId) async {
+    await _client
+        .from('conversation_members')
+        .update({'last_read_at': DateTime.now().toUtc().toIso8601String()})
+        .eq('conversation_id', conversationId)
+        .eq('user_id', _userId);
+  }
+
+  Future<List<UserProfile>> searchPeople(String term) async {
+    final safeTerm = term
+        .trim()
+        .replaceAll(RegExp(r'[^a-zA-Z0-9À-ÿ _.\-]'), '');
+
+    final dynamic data;
+    if (safeTerm.isEmpty) {
+      data = await _client
+          .from('profiles')
+          .select('id, full_name, username, avatar_url, status')
+          .eq('status', 'active')
+          .neq('id', _userId)
+          .order('full_name')
+          .limit(30);
+    } else {
+      data = await _client
+          .from('profiles')
+          .select('id, full_name, username, avatar_url, status')
+          .eq('status', 'active')
+          .neq('id', _userId)
+          .or(
+            'full_name.ilike.%$safeTerm%,username.ilike.%$safeTerm%',
+          )
+          .order('full_name')
+          .limit(30);
+    }
+
+    return (data as List<dynamic>)
+        .cast<Map<String, dynamic>>()
+        .map(UserProfile.fromMap)
+        .toList(growable: false);
+  }
+
+  Future<String> startDirectConversation(String otherUserId) async {
+    final result = await _client.rpc(
+      'start_direct_conversation',
+      params: {'other_user_id': otherUserId},
+    );
+    return result.toString();
+  }
+}
