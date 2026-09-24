@@ -41,7 +41,7 @@ jobs:
         run: |
           cat .build-source/NEXORA_MVP_0.1.0.zip.part-* \
             > /tmp/NEXORA_MVP_0.1.0.zip
-          echo "b563056f04be4340c91d1ca5def22cbbfa033930c798a486498c6a1dbd175d2a  /tmp/NEXORA_MVP_0.1.0.zip" \
+          echo "1f2dbf2d1ac20a157607660ff37b37853569e2b4b8d3a4172829555fdf831d60  /tmp/NEXORA_MVP_0.1.0.zip" \
             | sha256sum -c -
           mkdir app_source
           unzip -q /tmp/NEXORA_MVP_0.1.0.zip -d app_source
