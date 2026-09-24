@@ -1,0 +1,275 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:record/record.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/theme/nexora_theme.dart';
+import '../../models/message.dart';
+import '../../services/chat_service.dart';
+import '../../widgets/profile_avatar.dart';
+
+class ChatScreen extends StatefulWidget {
+  const ChatScreen({super.key, required this.conversationId, required this.title, this.avatarUrl});
+  final String conversationId;
+  final String title;
+  final String? avatarUrl;
+
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<ChatScreen> {
+  final _service = ChatService();
+  final _controller = TextEditingController();
+  final _scroll = ScrollController();
+  final _recorder = AudioRecorder();
+  late final Stream<List<ChatMessage>> _messages;
+  RealtimeChannel? _typingChannel;
+  Timer? _typingTimer;
+  ChatMessage? _reply;
+  bool _busy = false;
+  bool _recording = false;
+  bool _otherTyping = false;
+
+  String get _userId => Supabase.instance.client.auth.currentUser!.id;
+
+  @override
+  void initState() {
+    super.initState();
+    _messages = _service.watchMessages(widget.conversationId);
+    _service.markConversationRead(widget.conversationId);
+    _typingChannel = Supabase.instance.client
+        .channel('typing:${widget.conversationId}')
+        .onBroadcast(event: 'typing', callback: (payload) {
+          if (payload['user_id'] == _userId || !mounted) return;
+          setState(() => _otherTyping = payload['typing'] == true);
+        }).subscribe();
+  }
+
+  @override
+  void dispose() {
+    _typingTimer?.cancel();
+    final channel = _typingChannel;
+    if (channel != null) Supabase.instance.client.removeChannel(channel);
+    _recorder.dispose();
+    _controller.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onTyping(String value) {
+    _typingChannel?.sendBroadcastMessage(event: 'typing', payload: {
+      'user_id': _userId,
+      'typing': value.trim().isNotEmpty,
+    });
+    _typingTimer?.cancel();
+    _typingTimer = Timer(const Duration(seconds: 2), () {
+      _typingChannel?.sendBroadcastMessage(event: 'typing', payload: {
+        'user_id': _userId,
+        'typing': false,
+      });
+    });
+  }
+
+  Future<void> _send() async {
+    final text = _controller.text.trim();
+    if (text.isEmpty || _busy) return;
+    setState(() => _busy = true);
+    _controller.clear();
+    final reply = _reply;
+    setState(() => _reply = null);
+    try {
+      await _service.sendTextMessage(
+        conversationId: widget.conversationId,
+        body: text,
+        replyToId: reply?.id,
+      );
+    } catch (_) {
+      _controller.text = text;
+      if (mounted) _error('Não foi possível enviar a mensagem.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _upload(Uint8List bytes, String name, String mime, String type) async {
+    setState(() => _busy = true);
+    try {
+      await _service.sendAttachment(
+        conversationId: widget.conversationId,
+        bytes: bytes,
+        fileName: name,
+        mimeType: mime,
+        messageType: type,
+      );
+    } catch (error) {
+      if (mounted) _error(error is ArgumentError ? error.message.toString() : 'Falha ao enviar o arquivo.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _pickImage(ImageSource source) async {
+    final file = await ImagePicker().pickImage(source: source, imageQuality: 82, maxWidth: 1920);
+    if (file != null) await _upload(await file.readAsBytes(), file.name, file.mimeType ?? 'image/jpeg', 'image');
+  }
+
+  Future<void> _pickFile() async {
+    final result = await FilePicker.platform.pickFiles(withData: true);
+    final file = result?.files.single;
+    if (file?.bytes != null) await _upload(file!.bytes!, file.name, 'application/octet-stream', 'file');
+  }
+
+  Future<void> _toggleRecording() async {
+    if (_recording) {
+      final path = await _recorder.stop();
+      setState(() => _recording = false);
+      if (path != null) {
+        final file = File(path);
+        await _upload(await file.readAsBytes(), 'audio_${DateTime.now().millisecondsSinceEpoch}.m4a', 'audio/mp4', 'audio');
+        if (await file.exists()) await file.delete();
+      }
+      return;
+    }
+    if (!await _recorder.hasPermission()) {
+      if (mounted) _error('Permita o acesso ao microfone.');
+      return;
+    }
+    final path = '${Directory.systemTemp.path}/nexora_${DateTime.now().millisecondsSinceEpoch}.m4a';
+    await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
+    setState(() => _recording = true);
+  }
+
+  void _attachments() {
+    showModalBottomSheet<void>(context: context, builder: (context) => SafeArea(child: Wrap(children: [
+      ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Câmera'), onTap: () { Navigator.pop(context); _pickImage(ImageSource.camera); }),
+      ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Galeria'), onTap: () { Navigator.pop(context); _pickImage(ImageSource.gallery); }),
+      ListTile(leading: const Icon(Icons.attach_file), title: const Text('Documento'), onTap: () { Navigator.pop(context); _pickFile(); }),
+    ])));
+  }
+
+  Future<void> _actions(ChatMessage message, bool mine) async {
+    final action = await showModalBottomSheet<String>(context: context, builder: (context) => SafeArea(child: Wrap(children: [
+      ListTile(leading: const Icon(Icons.reply), title: const Text('Responder'), onTap: () => Navigator.pop(context, 'reply')),
+      if (!message.isDeleted && message.body != null) ListTile(leading: const Icon(Icons.copy), title: const Text('Copiar'), onTap: () => Navigator.pop(context, 'copy')),
+      if (mine && !message.isDeleted && message.type == 'text') ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Editar'), onTap: () => Navigator.pop(context, 'edit')),
+      if (mine && !message.isDeleted) ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Apagar'), onTap: () => Navigator.pop(context, 'delete')),
+      const Divider(),
+      Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: ['👍','❤️','😂','😮','😢'].map((e) => TextButton(onPressed: () => Navigator.pop(context, 'react:$e'), child: Text(e, style: const TextStyle(fontSize: 24)))).toList()),
+    ])));
+    if (action == 'reply') setState(() => _reply = message);
+    if (action == 'copy') await Clipboard.setData(ClipboardData(text: message.body ?? ''));
+    if (action == 'delete') await _service.deleteMessage(message.id);
+    if (action == 'edit') await _edit(message);
+    if (action != null && action.startsWith('react:')) await _service.toggleReaction(message.id, action.substring(6));
+  }
+
+  Future<void> _edit(ChatMessage message) async {
+    final input = TextEditingController(text: message.body);
+    final value = await showDialog<String>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Editar mensagem'),
+      content: TextField(controller: input, autofocus: true, maxLines: 5),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')), FilledButton(onPressed: () => Navigator.pop(context, input.text), child: const Text('Salvar'))],
+    ));
+    input.dispose();
+    if (value != null) await _service.editMessage(message.id, value);
+  }
+
+  void _error(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  void _afterRender() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _service.markConversationRead(widget.conversationId);
+      if (_scroll.hasClients) _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(titleSpacing: 0, title: Row(children: [
+      ProfileAvatar(name: widget.title, avatarUrl: widget.avatarUrl, radius: 19),
+      const SizedBox(width: 10),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        Text(_otherTyping ? 'digitando…' : 'Conversa privada', style: TextStyle(color: _otherTyping ? NexoraColors.primary : NexoraColors.mutedText, fontSize: 11)),
+      ])),
+    ])),
+    body: Column(children: [
+      Expanded(child: StreamBuilder<List<ChatMessage>>(stream: _messages, builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError) return const Center(child: Text('Não foi possível carregar as mensagens.'));
+        final messages = snapshot.data ?? const <ChatMessage>[];
+        _afterRender();
+        if (messages.isEmpty) return const _EmptyChat();
+        return ListView.builder(controller: _scroll, padding: const EdgeInsets.fromLTRB(12, 14, 12, 18), itemCount: messages.length, itemBuilder: (context, index) {
+          final message = messages[index];
+          final mine = message.senderId == _userId;
+          return GestureDetector(onLongPress: () => _actions(message, mine), child: _MessageBubble(message: message, mine: mine, service: _service));
+        });
+      })),
+      if (_reply != null) Container(color: NexoraColors.surfaceHigh, padding: const EdgeInsets.symmetric(horizontal: 14), child: Row(children: [
+        const Icon(Icons.reply, size: 18, color: NexoraColors.primary), const SizedBox(width: 8),
+        Expanded(child: Text(_reply!.body ?? 'Arquivo', maxLines: 1, overflow: TextOverflow.ellipsis)),
+        IconButton(onPressed: () => setState(() => _reply = null), icon: const Icon(Icons.close, size: 18)),
+      ])),
+      SafeArea(top: false, child: Container(padding: const EdgeInsets.fromLTRB(8, 8, 8, 10), decoration: const BoxDecoration(color: NexoraColors.surface, border: Border(top: BorderSide(color: NexoraColors.outline))), child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        IconButton(onPressed: _busy ? null : _attachments, icon: const Icon(Icons.add_circle_outline)),
+        Expanded(child: TextField(controller: _controller, minLines: 1, maxLines: 5, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(hintText: _recording ? 'Gravando áudio…' : 'Mensagem…'), onChanged: _onTyping, onSubmitted: (_) => _send())),
+        IconButton(onPressed: _busy ? null : _toggleRecording, color: _recording ? NexoraColors.danger : null, icon: Icon(_recording ? Icons.stop_circle_outlined : Icons.mic_none)),
+        IconButton.filled(onPressed: _busy ? null : _send, icon: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send_rounded)),
+      ]))),
+    ]),
+  );
+}
+
+class _EmptyChat extends StatelessWidget {
+  const _EmptyChat();
+  @override
+  Widget build(BuildContext context) => const Center(child: Padding(padding: EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.lock_outline, size: 42, color: NexoraColors.primary), SizedBox(height: 12), Text('Esta é uma conversa privada.\nEnvie a primeira mensagem.', textAlign: TextAlign.center, style: TextStyle(color: NexoraColors.mutedText))])));
+}
+
+class _MessageBubble extends StatelessWidget {
+  const _MessageBubble({required this.message, required this.mine, required this.service});
+  final ChatMessage message;
+  final bool mine;
+  final ChatService service;
+
+  Future<void> _open() async {
+    final path = message.attachmentPath;
+    if (path == null) return;
+    final url = await service.createAttachmentUrl(path);
+    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = mine ? const Color(0xFF087F46) : NexoraColors.surfaceHigh;
+    final text = message.isDeleted ? 'Mensagem apagada' : message.body;
+    return Align(alignment: mine ? Alignment.centerRight : Alignment.centerLeft, child: Container(
+      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .78), margin: const EdgeInsets.only(bottom: 7), padding: const EdgeInsets.fromLTRB(13, 9, 10, 7),
+      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.only(topLeft: const Radius.circular(17), topRight: const Radius.circular(17), bottomLeft: Radius.circular(mine ? 17 : 4), bottomRight: Radius.circular(mine ? 4 : 17))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (message.replyToId != null) const Padding(padding: EdgeInsets.only(bottom: 5), child: Text('↩ Resposta', style: TextStyle(color: NexoraColors.primary, fontSize: 11))),
+        if (!message.isDeleted && message.attachmentPath != null) InkWell(onTap: _open, child: Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(message.type == 'image' ? Icons.image_outlined : message.type == 'audio' ? Icons.play_circle_outline : Icons.insert_drive_file_outlined), const SizedBox(width: 8),
+          Flexible(child: Text(message.attachmentName ?? (message.type == 'audio' ? 'Mensagem de voz' : 'Arquivo'), maxLines: 2, overflow: TextOverflow.ellipsis)),
+        ]))),
+        if (text != null || message.isDeleted) Text(text ?? 'Conteúdo indisponível', style: TextStyle(color: message.isDeleted ? NexoraColors.mutedText : NexoraColors.text, fontStyle: message.isDeleted ? FontStyle.italic : FontStyle.normal, fontSize: 15)),
+        const SizedBox(height: 3),
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          if (message.editedAt != null) const Text('editada · ', style: TextStyle(color: NexoraColors.mutedText, fontSize: 9)),
+          Text('${message.createdAt.hour.toString().padLeft(2, '0')}:${message.createdAt.minute.toString().padLeft(2, '0')}', style: TextStyle(color: mine ? const Color(0xCCFFFFFF) : NexoraColors.mutedText, fontSize: 10)),
+          if (mine) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.done_all, size: 14, color: Color(0xFF8DFFC2))),
+        ]),
+      ]),
+    ));
+  }
+}
