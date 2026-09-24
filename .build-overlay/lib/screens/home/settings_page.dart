@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:local_auth/local_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/theme/nexora_theme.dart';
 import '../../services/auth_service.dart';
@@ -17,16 +19,51 @@ class _SettingsPageState extends State<SettingsPage> {
   final _authService = AuthService();
   late UserProfile _profile;
   bool _signingOut = false;
+  bool _biometricLock = false;
+  bool _notifications = true;
 
   @override
   void initState() {
     super.initState();
     _profile = widget.profile;
+    _loadPreferences();
+  }
+
+  Future<void> _loadPreferences() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _biometricLock = prefs.getBool('biometric_lock') ?? false;
+      _notifications = prefs.getBool('notifications') ?? true;
+    });
+  }
+
+  Future<void> _setBiometric(bool value) async {
+    if (value) {
+      final auth = LocalAuthentication();
+      final supported = await auth.isDeviceSupported();
+      if (!supported || !mounted) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Biometria não disponível neste aparelho.')));
+        return;
+      }
+      final allowed = await auth.authenticate(localizedReason: 'Ativar o bloqueio da Nexora');
+      if (!allowed) return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('biometric_lock', value);
+    if (mounted) setState(() => _biometricLock = value);
+  }
+
+  Future<void> _setNotifications(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('notifications', value);
+    if (mounted) setState(() => _notifications = value);
   }
 
   Future<void> _editProfile() async {
     final nameController = TextEditingController(text: _profile.fullName);
     final usernameController = TextEditingController(text: _profile.username);
+    final aboutController = TextEditingController(text: _profile.about);
     final formKey = GlobalKey<FormState>();
 
     final save = await showDialog<bool>(
@@ -45,6 +82,12 @@ class _SettingsPageState extends State<SettingsPage> {
                 validator: (value) => (value ?? '').trim().length < 3
                     ? 'Informe seu nome.'
                     : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: aboutController,
+                maxLength: 140,
+                decoration: const InputDecoration(labelText: 'Recado'),
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -85,6 +128,7 @@ class _SettingsPageState extends State<SettingsPage> {
     if (save != true) {
       nameController.dispose();
       usernameController.dispose();
+      aboutController.dispose();
       return;
     }
 
@@ -92,6 +136,7 @@ class _SettingsPageState extends State<SettingsPage> {
       final updated = await _authService.updateMyProfile(
         fullName: nameController.text,
         username: usernameController.text,
+        about: aboutController.text,
       );
       if (mounted) {
         setState(() => _profile = updated);
@@ -110,6 +155,7 @@ class _SettingsPageState extends State<SettingsPage> {
     } finally {
       nameController.dispose();
       usernameController.dispose();
+      aboutController.dispose();
     }
   }
 
@@ -183,15 +229,38 @@ class _SettingsPageState extends State<SettingsPage> {
           title: Text('Conta privada'),
           subtitle: Text('Seu acesso foi aprovado no Nexora.'),
         ),
-        const ListTile(
-          leading: Icon(Icons.notifications_outlined),
-          title: Text('Notificações'),
-          subtitle: Text('Configuração será adicionada na próxima versão.'),
+        SwitchListTile(
+          secondary: const Icon(Icons.notifications_outlined),
+          title: const Text('Notificações'),
+          subtitle: const Text('Alertas e contador de mensagens não lidas.'),
+          value: _notifications,
+          onChanged: _setNotifications,
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.fingerprint),
+          title: const Text('Bloqueio biométrico'),
+          subtitle: const Text('Protege a abertura do aplicativo.'),
+          value: _biometricLock,
+          onChanged: _setBiometric,
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.visibility_outlined),
+          title: const Text('Mostrar última conexão'),
+          value: _profile.showLastSeen,
+          onChanged: (value) async {
+            final updated = await _authService.updateMyProfile(
+              fullName: _profile.fullName ?? _profile.displayName,
+              username: _profile.username ?? 'usuario_${_profile.id.substring(0, 6)}',
+              about: _profile.about,
+              showLastSeen: value,
+            );
+            if (mounted) setState(() => _profile = updated);
+          },
         ),
         const ListTile(
           leading: Icon(Icons.info_outline),
           title: Text('Versão'),
-          subtitle: Text('Nexora 0.1.0 MVP'),
+          subtitle: Text('Nexora 0.3.0'),
         ),
         const SizedBox(height: 18),
         OutlinedButton.icon(
