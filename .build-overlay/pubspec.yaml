@@ -1,0 +1,25 @@
+name: nexora
+description: Aplicativo privado de mensagens em tempo real.
+publish_to: "none"
+version: 0.2.0+2
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=3.22.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  supabase_flutter: 2.17.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: 6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/branding/nexora_icon.png
+    - assets/branding/nexora_logo_transparent.png
+    - assets/branding/nexora_splash.png

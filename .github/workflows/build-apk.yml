@@ -3,8 +3,6 @@ name: Build Nexora APK
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -37,7 +35,7 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Restore and verify source
+      - name: Restore source
         run: |
           cat .build-source/NEXORA_MVP_0.1.0.zip.part-* \
             > /tmp/NEXORA_MVP_0.1.0.zip
@@ -45,6 +43,7 @@ jobs:
             | sha256sum -c -
           mkdir app_source
           unzip -q /tmp/NEXORA_MVP_0.1.0.zip -d app_source
+          cp -R .build-overlay/. app_source/
 
       - name: Generate Android project
         working-directory: app_source
@@ -69,25 +68,27 @@ jobs:
         working-directory: app_source
         run: flutter test
 
-      - name: Build release APK
+      - name: Build connected release APK
         working-directory: app_source
         run: |
           flutter build apk \
             --release \
-            --target-platform android-arm,android-arm64
+            --target-platform android-arm,android-arm64 \
+            --dart-define=SUPABASE_URL=https://kjxthtemqvjovtoldodz.supabase.co \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_9hYMF6P7Nhthhq17zdLu9w_qg6SYS_k
 
       - name: Prepare artifact
         run: |
           mkdir release
           cp app_source/build/app/outputs/flutter-apk/app-release.apk \
-            release/Nexora-0.1.0.apk
-          sha256sum release/Nexora-0.1.0.apk \
-            > release/Nexora-0.1.0.apk.sha256
+            release/Nexora-0.2.0.apk
+          sha256sum release/Nexora-0.2.0.apk \
+            > release/Nexora-0.2.0.apk.sha256
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nexora-APK-0.1.0
+          name: Nexora-APK-0.2.0
           path: release/
           if-no-files-found: error
           compression-level: 0
