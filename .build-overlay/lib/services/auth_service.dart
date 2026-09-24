@@ -67,7 +67,7 @@ class AuthService {
 
     var row = await _client
         .from('profiles')
-        .select('id, full_name, username, avatar_url, status')
+        .select('id, full_name, username, avatar_url, status, about, last_seen_at, show_last_seen')
         .eq('id', user.id)
         .maybeSingle();
 
@@ -80,7 +80,7 @@ class AuthService {
             'full_name': metadataName,
             'status': 'active',
           })
-          .select('id, full_name, username, avatar_url, status')
+          .select('id, full_name, username, avatar_url, status, about, last_seen_at, show_last_seen')
           .single();
     }
 
@@ -90,6 +90,8 @@ class AuthService {
   Future<UserProfile> updateMyProfile({
     required String fullName,
     required String username,
+    String? about,
+    bool? showLastSeen,
   }) async {
     final user = currentUser;
     if (user == null) throw StateError('Sessão não encontrada.');
@@ -98,13 +100,23 @@ class AuthService {
         .update({
           'full_name': fullName.trim(),
           'username': username.trim().toLowerCase(),
+          if (about != null) 'about': about.trim(),
+          if (showLastSeen != null) 'show_last_seen': showLastSeen,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         })
         .eq('id', user.id)
-        .select('id, full_name, username, avatar_url, status')
+        .select('id, full_name, username, avatar_url, status, about, last_seen_at, show_last_seen')
         .single();
     return UserProfile.fromMap(row);
   }
 
   Future<void> signOut() => _client.auth.signOut();
+
+  Future<void> touchLastSeen() async {
+    final user = currentUser;
+    if (user == null) return;
+    await _client.from('profiles').update({
+      'last_seen_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', user.id);
+  }
 }
