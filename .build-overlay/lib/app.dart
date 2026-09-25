@@ -130,6 +130,9 @@ class _AppLockGateState extends State<AppLockGate>
     with WidgetsBindingObserver {
   bool _locked = false;
   bool _checking = true;
+  bool _authenticating = false;
+  bool _pausedDuringAuthentication = false;
+  final LocalAuthentication _localAuthentication = LocalAuthentication();
 
   @override
   void initState() {
@@ -146,21 +149,50 @@ class _AppLockGateState extends State<AppLockGate>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) setState(() => _locked = true);
-    if (state == AppLifecycleState.resumed) _unlock();
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      if (_authenticating) {
+        _pausedDuringAuthentication = true;
+        return;
+      }
+      if (mounted) setState(() => _locked = true);
+    }
+    if (state == AppLifecycleState.resumed) {
+      if (_authenticating || _pausedDuringAuthentication) {
+        _pausedDuringAuthentication = false;
+        return;
+      }
+      _unlock();
+    }
   }
 
   Future<void> _unlock() async {
+    if (_authenticating) return;
+
     final prefs = await SharedPreferences.getInstance();
     final enabled = prefs.getBool('biometric_lock') ?? false;
     if (!enabled) {
       if (mounted) setState(() { _checking = false; _locked = false; });
       return;
     }
+    _authenticating = true;
     if (mounted) setState(() { _checking = true; _locked = true; });
-    final allowed = await LocalAuthentication().authenticate(
-      localizedReason: 'Desbloqueie a Nexora',
-    );
+    var allowed = false;
+    try {
+      allowed = await _localAuthentication.authenticate(
+        localizedReason: 'Desbloqueie a Nexora',
+        options: const AuthenticationOptions(
+          biometricOnly: true,
+          stickyAuth: true,
+          useErrorDialogs: true,
+        ),
+      );
+    } catch (_) {
+      allowed = false;
+    } finally {
+      _authenticating = false;
+      _pausedDuringAuthentication = false;
+    }
     if (mounted) setState(() { _checking = false; _locked = !allowed; });
   }
 
