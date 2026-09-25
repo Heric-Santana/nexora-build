@@ -226,6 +226,32 @@ class ChatService {
     });
   }
 
+  Future<String?> getOtherParticipantId(String conversationId) async {
+    final rows = await _client
+        .from('conversation_members')
+        .select('user_id')
+        .eq('conversation_id', conversationId)
+        .neq('user_id', _userId)
+        .limit(1);
+    if (rows.isEmpty) return null;
+    return rows.first['user_id'] as String?;
+  }
+
+  Future<void> reportConversation({
+    required String conversationId,
+    required String reason,
+    String? details,
+  }) async {
+    final reportedUserId = await getOtherParticipantId(conversationId);
+    await _client.from('user_reports').insert({
+      'reporter_id': _userId,
+      'reported_user_id': reportedUserId,
+      'conversation_id': conversationId,
+      'reason': reason,
+      'details': details?.trim(),
+    });
+  }
+
   Future<void> markConversationRead(String conversationId) async {
     await _client
         .from('conversation_members')
