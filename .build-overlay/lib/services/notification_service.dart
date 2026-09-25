@@ -13,7 +13,7 @@ class NotificationService {
   StreamSubscription<RemoteMessage>? _messageSubscription;
 
   Future<void> initialize() async {
-    _messageSubscription ??= FirebaseMessaging.onMessage.listen((message) {
+    _messageSubscription ??= FirebaseMessaging.onMessage.listen((_) {
       // A lista de conversas já é atualizada em tempo real. Esta escuta mantém
       // o FCM ativo no primeiro plano sem duplicar a notificação do sistema.
     });
@@ -78,16 +78,12 @@ class NotificationService {
 
   Future<void> notifyConversation({
     required String conversationId,
-    required String preview,
-    required String messageType,
   }) async {
     try {
       await Supabase.instance.client.functions.invoke(
         'send-message-notification',
         body: {
           'conversation_id': conversationId,
-          'preview': preview,
-          'message_type': messageType,
         },
       );
     } catch (_) {
