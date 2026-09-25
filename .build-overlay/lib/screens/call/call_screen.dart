@@ -40,7 +40,9 @@ class _CallScreenState extends State<CallScreen> {
       room.addListener(_roomChanged);
       await room.connect(credentials.url, credentials.token);
       await room.localParticipant?.setMicrophoneEnabled(true);
-      if (_camera) await room.localParticipant?.setCameraEnabled(true);
+      if (_camera) {
+        await room.localParticipant?.setCameraEnabled(true);
+      }
       if (!mounted) return;
       setState(() {
         _room = room;
@@ -61,16 +63,19 @@ class _CallScreenState extends State<CallScreen> {
   VideoTrack? _videoTrack({required bool local}) {
     final room = _room;
     if (room == null) return null;
-    final remoteParticipant = room.remoteParticipants.values.isEmpty
-        ? null
-        : room.remoteParticipants.values.first;
-    final publications = local
-        ? room.localParticipant?.videoTrackPublications
-        : remoteParticipant?.videoTrackPublications;
-    if (publications == null) return null;
-    for (final publication in publications) {
-      final track = publication.track;
-      if (track is VideoTrack) return track;
+    if (local) {
+      final participant = room.localParticipant;
+      if (participant == null) return null;
+      for (final publication in participant.videoTrackPublications) {
+        final track = publication.track;
+        if (track is VideoTrack) return track;
+      }
+    } else if (room.remoteParticipants.values.isNotEmpty) {
+      for (final publication
+          in room.remoteParticipants.values.first.videoTrackPublications) {
+        final track = publication.track;
+        if (track is VideoTrack) return track;
+      }
     }
     return null;
   }
