@@ -51,32 +51,44 @@ class _CallScreenState extends State<CallScreen> {
         _connecting = false;
       });
     } catch (_) {
-      if (mounted) setState(() {
-        _connecting = false;
-        _error = 'Não foi possível conectar a chamada.';
-      });
+      if (mounted) {
+        setState(() {
+          _connecting = false;
+          _error = 'Não foi possível conectar a chamada.';
+        });
+      }
     }
   }
 
   void _roomChanged() {
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   VideoTrack? _videoTrack({required bool local}) {
     final room = _room;
-    if (room == null) return null;
+    if (room == null) {
+      return null;
+    }
     if (local) {
       final participant = room.localParticipant;
-      if (participant == null) return null;
+      if (participant == null) {
+        return null;
+      }
       for (final publication in participant.videoTrackPublications) {
         final track = publication.track;
-        if (track is VideoTrack) return track;
+        if (track is VideoTrack) {
+          return track;
+        }
       }
     } else if (room.remoteParticipants.values.isNotEmpty) {
       for (final publication
           in room.remoteParticipants.values.first.videoTrackPublications) {
         final track = publication.track;
-        if (track is VideoTrack) return track;
+        if (track is VideoTrack) {
+          return track;
+        }
       }
     }
     return null;
@@ -85,18 +97,24 @@ class _CallScreenState extends State<CallScreen> {
   Future<void> _toggleMicrophone() async {
     final value = !_microphone;
     await _room?.localParticipant?.setMicrophoneEnabled(value);
-    if (mounted) setState(() => _microphone = value);
+    if (mounted) {
+      setState(() => _microphone = value);
+    }
   }
 
   Future<void> _toggleCamera() async {
     final value = !_camera;
     await _room?.localParticipant?.setCameraEnabled(value);
-    if (mounted) setState(() => _camera = value);
+    if (mounted) {
+      setState(() => _camera = value);
+    }
   }
 
   Future<void> _hangUp() async {
     await _service.end(widget.call.id);
-    if (mounted) Navigator.pop(context);
+    if (mounted) {
+      Navigator.pop(context);
+    }
   }
 
   @override
@@ -117,7 +135,9 @@ class _CallScreenState extends State<CallScreen> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _hangUp();
+        if (!didPop) {
+          _hangUp();
+        }
       },
       child: Scaffold(
         backgroundColor: Colors.black,
