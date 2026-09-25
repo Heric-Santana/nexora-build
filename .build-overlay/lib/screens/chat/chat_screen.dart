@@ -12,7 +12,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/nexora_theme.dart';
 import '../../models/message.dart';
 import '../../services/chat_service.dart';
+import '../../services/call_service.dart';
 import '../../widgets/profile_avatar.dart';
+import '../call/call_screen.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.conversationId, required this.title, this.avatarUrl});
@@ -183,6 +185,21 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _error(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
+  Future<void> _startCall(bool video) async {
+    try {
+      final call = await CallService().startCall(
+        conversationId: widget.conversationId,
+        video: video,
+      );
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => CallScreen(call: call, title: widget.title),
+      ));
+    } catch (_) {
+      if (mounted) _error('Não foi possível iniciar a chamada.');
+    }
+  }
+
   void _afterRender() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -200,7 +217,10 @@ class _ChatScreenState extends State<ChatScreen> {
         Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
         Text(_otherTyping ? 'digitando…' : 'Conversa privada', style: TextStyle(color: _otherTyping ? NexoraColors.primary : NexoraColors.mutedText, fontSize: 11)),
       ])),
-    ])),
+    ]), actions: [
+      IconButton(tooltip: 'Ligação de voz', onPressed: () => _startCall(false), icon: const Icon(Icons.call_outlined)),
+      IconButton(tooltip: 'Videochamada', onPressed: () => _startCall(true), icon: const Icon(Icons.videocam_outlined)),
+    ]),
     body: Column(children: [
       Expanded(child: StreamBuilder<List<ChatMessage>>(stream: _messages, builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) return const Center(child: CircularProgressIndicator());
