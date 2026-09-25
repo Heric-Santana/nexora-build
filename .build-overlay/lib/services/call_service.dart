@@ -47,6 +47,26 @@ class CallService {
             .toList());
   }
 
+  Stream<NexoraCall?> watchCall(String callId) => _client
+      .from('calls')
+      .stream(primaryKey: ['id'])
+      .eq('id', callId)
+      .map((rows) => rows.isEmpty ? null : NexoraCall.fromMap(rows.first));
+
+  Future<String> callerDisplayName(String callerId) async {
+    final row = await _client
+        .from('profiles')
+        .select('full_name, username')
+        .eq('id', callerId)
+        .single();
+    final name = (row['full_name'] as String?)?.trim();
+    if (name != null && name.isNotEmpty) return name;
+    final username = (row['username'] as String?)?.trim();
+    return username == null || username.isEmpty
+        ? 'Contato Nexora'
+        : '@$username';
+  }
+
   Future<void> answer(String callId) => _client
       .from('calls')
       .update({'status': 'active', 'answered_at': DateTime.now().toUtc().toIso8601String()})
