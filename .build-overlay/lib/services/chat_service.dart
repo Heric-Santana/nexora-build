@@ -109,8 +109,6 @@ class ChatService {
     });
     unawaited(NotificationService.instance.notifyConversation(
       conversationId: conversationId,
-      preview: cleanBody,
-      messageType: 'text',
     ));
   }
 
@@ -145,14 +143,6 @@ class ChatService {
       });
       unawaited(NotificationService.instance.notifyConversation(
         conversationId: conversationId,
-        preview: caption?.trim().isNotEmpty == true
-            ? caption!.trim()
-            : messageType == 'image'
-                ? 'Enviou uma foto'
-                : messageType == 'audio'
-                    ? 'Enviou um áudio'
-                    : 'Enviou um arquivo',
-        messageType: messageType,
       ));
     } catch (_) {
       await _client.storage.from('chat-media').remove([path]);
