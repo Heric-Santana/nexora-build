@@ -7,10 +7,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/theme/nexora_theme.dart';
 import 'core/widgets/nexora_logo.dart';
+import 'models/call.dart';
 import 'screens/auth/auth_screen.dart';
 import 'screens/auth/pending_approval_screen.dart';
+import 'screens/call/call_screen.dart';
 import 'screens/home/home_screen.dart';
 import 'services/auth_service.dart';
+import 'services/call_service.dart';
 import 'services/notification_service.dart';
 
 class NexoraApp extends StatelessWidget {
@@ -254,8 +257,79 @@ class _ProfileGateState extends State<ProfileGate> {
         if (!profile.isActive) {
           return PendingApprovalScreen(onRefresh: _refresh);
         }
-        return HomeScreen(profile: profile);
+        return IncomingCallGate(child: HomeScreen(profile: profile));
       },
     );
   }
+}
+
+class IncomingCallGate extends StatefulWidget {
+  const IncomingCallGate({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<IncomingCallGate> createState() => _IncomingCallGateState();
+}
+
+class _IncomingCallGateState extends State<IncomingCallGate> {
+  final _service = CallService();
+  StreamSubscription<List<NexoraCall>>? _subscription;
+  String? _showingCallId;
+
+  @override
+  void initState() {
+    super.initState();
+    _subscription = _service.watchIncomingCalls().listen((calls) {
+      if (calls.isEmpty || !mounted) return;
+      final call = calls.last;
+      if (_showingCallId == call.id) return;
+      _showingCallId = call.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showIncoming(call));
+    });
+  }
+
+  Future<void> _showIncoming(NexoraCall call) async {
+    if (!mounted) return;
+    final accepted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        icon: Icon(call.isVideo ? Icons.videocam : Icons.call,
+            color: NexoraColors.primary, size: 38),
+        title: Text(call.isVideo ? 'Videochamada recebida' : 'Ligação recebida'),
+        content: const Text('Um contato da Nexora está ligando para você.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Recusar'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.call),
+            label: const Text('Atender'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true) {
+      await _service.decline(call.id);
+    } else {
+      await _service.answer(call.id);
+      if (mounted) {
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => CallScreen(call: call, title: 'Contato Nexora'),
+        ));
+      }
+    }
+    _showingCallId = null;
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
