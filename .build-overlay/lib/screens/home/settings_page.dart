@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/theme/nexora_theme.dart';
 import '../../services/auth_service.dart';
+import '../../services/notification_service.dart';
 import '../../widgets/profile_avatar.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -55,9 +56,32 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _setNotifications(bool value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('notifications', value);
-    if (mounted) setState(() => _notifications = value);
+    try {
+      final enabled = value
+          ? await NotificationService.instance
+              .syncForSignedInUser(requestPermission: true)
+          : true;
+      if (value && !enabled) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Permita notificações nas configurações do aparelho.'),
+          ));
+        }
+        return;
+      }
+      if (!value) {
+        await NotificationService.instance.disableForCurrentDevice();
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('notifications', value);
+      if (mounted) setState(() => _notifications = value);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Não foi possível atualizar as notificações.'),
+        ));
+      }
+    }
   }
 
   Future<void> _editProfile() async {
@@ -260,7 +284,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const ListTile(
           leading: Icon(Icons.info_outline),
           title: Text('Versão'),
-          subtitle: Text('Nexora 0.3.0'),
+          subtitle: Text('Nexora 0.4.0'),
         ),
         const SizedBox(height: 18),
         OutlinedButton.icon(
