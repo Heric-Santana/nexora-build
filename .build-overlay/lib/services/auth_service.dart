@@ -35,32 +35,6 @@ class AuthService {
     return response.session != null;
   }
 
-  Future<void> sendPhoneOtp({
-    required String phone,
-    required bool shouldCreateUser,
-    String? fullName,
-  }) async {
-    await _client.auth.signInWithOtp(
-      phone: phone,
-      shouldCreateUser: shouldCreateUser,
-      data: {
-        if (fullName != null && fullName.trim().isNotEmpty)
-          'full_name': fullName.trim(),
-      },
-    );
-  }
-
-  Future<void> verifyPhoneOtp({
-    required String phone,
-    required String token,
-  }) async {
-    await _client.auth.verifyOTP(
-      type: OtpType.sms,
-      phone: phone,
-      token: token,
-    );
-  }
-
   Future<UserProfile> ensureMyProfile() async {
     final user = currentUser;
     if (user == null) throw StateError('Sessão não encontrada.');
