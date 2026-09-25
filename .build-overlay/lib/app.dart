@@ -131,7 +131,6 @@ class _AppLockGateState extends State<AppLockGate>
   bool _locked = false;
   bool _checking = true;
   bool _authenticating = false;
-  bool _pausedDuringAuthentication = false;
   final LocalAuthentication _localAuthentication = LocalAuthentication();
 
   @override
@@ -151,18 +150,8 @@ class _AppLockGateState extends State<AppLockGate>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
-      if (_authenticating) {
-        _pausedDuringAuthentication = true;
-        return;
-      }
+      if (_authenticating) return;
       if (mounted) setState(() => _locked = true);
-    }
-    if (state == AppLifecycleState.resumed) {
-      if (_authenticating || _pausedDuringAuthentication) {
-        _pausedDuringAuthentication = false;
-        return;
-      }
-      _unlock();
     }
   }
 
@@ -191,7 +180,6 @@ class _AppLockGateState extends State<AppLockGate>
       allowed = false;
     } finally {
       _authenticating = false;
-      _pausedDuringAuthentication = false;
     }
     if (mounted) setState(() { _checking = false; _locked = !allowed; });
   }
