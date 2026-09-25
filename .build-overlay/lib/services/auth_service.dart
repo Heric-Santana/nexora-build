@@ -98,16 +98,15 @@ class AuthService {
         const {'jpg', 'jpeg', 'png', 'webp'}.contains(extension.toLowerCase())
             ? extension.toLowerCase()
             : 'jpg';
-    final path = user.id + '/avatar.' + safeExtension;
+    final path = '${user.id}/avatar.$safeExtension';
     await _client.storage.from('avatars').uploadBinary(
       path,
       bytes,
       fileOptions: const FileOptions(upsert: true),
     );
     final publicUrl = _client.storage.from('avatars').getPublicUrl(path);
-    final cacheBusted = publicUrl +
-        '?v=' +
-        DateTime.now().millisecondsSinceEpoch.toString();
+    final cacheBusted =
+        '$publicUrl?v=${DateTime.now().millisecondsSinceEpoch}';
     final row = await _client
         .from('profiles')
         .update({
