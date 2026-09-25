@@ -1,4 +1,4 @@
-name: Build Nexora APK
+name: Build Nexora Android
 
 on:
   push:
@@ -11,92 +11,76 @@ permissions:
   contents: read
 
 concurrency:
-  group: nexora-apk-${{ github.ref }}
+  group: nexora-android-main
   cancel-in-progress: true
 
 jobs:
   build:
     name: Validate and build Android
     runs-on: ubuntu-latest
-    timeout-minutes: 35
-
+    timeout-minutes: 40
     steps:
-      - name: Checkout private source
+      - name: Checkout source
         uses: actions/checkout@v4
-
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: "3.38.1"
           channel: stable
           cache: true
-
       - name: Restore source
         run: |
-          cat .build-source/NEXORA_MVP_0.1.0.zip.part-* \
-            > /tmp/NEXORA_MVP_0.1.0.zip
-          echo "b563056f04be4340c91d1ca5def22cbbfa033930c798a486498c6a1dbd175d2a  /tmp/NEXORA_MVP_0.1.0.zip" \
-            | sha256sum -c -
+          cat .build-source/NEXORA_MVP_0.1.0.zip.part-* > /tmp/NEXORA_MVP_0.1.0.zip
+          echo "b563056f04be4340c91d1ca5def22cbbfa033930c798a486498c6a1dbd175d2a  /tmp/NEXORA_MVP_0.1.0.zip" | sha256sum -c -
           mkdir app_source
           unzip -q /tmp/NEXORA_MVP_0.1.0.zip -d app_source
           cp -R .build-overlay/. app_source/
           rm -f app_source/lib/screens/auth/otp_screen.dart
           rm -f app_source/lib/core/utils/phone_utils.dart
           rm -f app_source/test/phone_utils_test.dart
-
       - name: Generate Android project
         working-directory: app_source
         run: |
-          flutter create \
-            --platforms=android \
-            --org com.nexora \
-            --project-name nexora \
-            /tmp/nexora_android
+          flutter create --platforms=android --org com.nexora --project-name nexora /tmp/nexora_android
           mv /tmp/nexora_android/android android
           cp -R platform/android/app/src/main/. android/app/src/main/
           cp platform/android/app/google-services.json android/app/google-services.json
           sed -i '/id("com.android.application")/a\    id("com.google.gms.google-services") version "4.5.0" apply false' android/settings.gradle.kts
           sed -i '/id("com.android.application")/a\    id("com.google.gms.google-services")' android/app/build.gradle.kts
-
+          sed -i 's/targetSdk = flutter.targetSdkVersion/targetSdk = 36/' android/app/build.gradle.kts
       - name: Install dependencies
         working-directory: app_source
         run: flutter pub get
-
       - name: Analyze source
         working-directory: app_source
         run: flutter analyze
-
       - name: Run tests
         working-directory: app_source
         run: flutter test
-
-      - name: Build connected release APK
+      - name: Build release APK and AAB
         working-directory: app_source
         run: |
-          flutter build apk \
-            --release \
-            --target-platform android-arm,android-arm64 \
+          flutter build apk --release --target-platform android-arm,android-arm64 \
             --dart-define=SUPABASE_URL=https://kjxthtemqvjovtoldodz.supabase.co \
             --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_9hYMF6P7Nhthhq17zdLu9w_qg6SYS_k
-
-      - name: Prepare artifact
+          flutter build appbundle --release \
+            --dart-define=SUPABASE_URL=https://kjxthtemqvjovtoldodz.supabase.co \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_9hYMF6P7Nhthhq17zdLu9w_qg6SYS_k
+      - name: Prepare artifacts
         run: |
           mkdir release
-          cp app_source/build/app/outputs/flutter-apk/app-release.apk \
-            release/Nexora-0.5.0.apk
-          sha256sum release/Nexora-0.5.0.apk \
-            > release/Nexora-0.5.0.apk.sha256
-
-      - name: Upload APK
+          cp app_source/build/app/outputs/flutter-apk/app-release.apk release/Nexora-0.6.0.apk
+          cp app_source/build/app/outputs/bundle/release/app-release.aab release/Nexora-0.6.0.aab
+          sha256sum release/Nexora-0.6.0.apk release/Nexora-0.6.0.aab > release/SHA256SUMS.txt
+      - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Nexora-APK-0.5.0
+          name: Nexora-Android-0.6.0
           path: release/
           if-no-files-found: error
           compression-level: 0
