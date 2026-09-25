@@ -43,7 +43,9 @@ class _CallScreenState extends State<CallScreen> {
       if (_camera) {
         await room.localParticipant?.setCameraEnabled(true);
       }
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       setState(() {
         _room = room;
         _connecting = false;
