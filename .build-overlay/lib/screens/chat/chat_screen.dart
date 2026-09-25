@@ -13,6 +13,7 @@ import '../../core/theme/nexora_theme.dart';
 import '../../models/message.dart';
 import '../../services/chat_service.dart';
 import '../../services/call_service.dart';
+import '../../widgets/message_attachments.dart';
 import '../../widgets/profile_avatar.dart';
 import '../call/call_screen.dart';
 
@@ -34,10 +35,15 @@ class _ChatScreenState extends State<ChatScreen> {
   late final Stream<List<ChatMessage>> _messages;
   RealtimeChannel? _typingChannel;
   Timer? _typingTimer;
+  Timer? _recordTimer;
+  StreamSubscription<Amplitude>? _amplitudeSubscription;
   ChatMessage? _reply;
   bool _busy = false;
   bool _recording = false;
   bool _otherTyping = false;
+  Duration _recordDuration = Duration.zero;
+  double _recordLevel = 0;
+  String? _recordPath;
 
   String get _userId => Supabase.instance.client.auth.currentUser!.id;
 
@@ -57,6 +63,8 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     _typingTimer?.cancel();
+    _recordTimer?.cancel();
+    _amplitudeSubscription?.cancel();
     final channel = _typingChannel;
     if (channel != null) Supabase.instance.client.removeChannel(channel);
     _recorder.dispose();
@@ -128,25 +136,86 @@ class _ChatScreenState extends State<ChatScreen> {
     if (file?.bytes != null) await _upload(file!.bytes!, file.name, 'application/octet-stream', 'file');
   }
 
-  Future<void> _toggleRecording() async {
-    if (_recording) {
-      final path = await _recorder.stop();
-      setState(() => _recording = false);
-      if (path != null) {
-        final file = File(path);
-        await _upload(await file.readAsBytes(), 'audio_${DateTime.now().millisecondsSinceEpoch}.m4a', 'audio/mp4', 'audio');
-        if (await file.exists()) await file.delete();
-      }
-      return;
-    }
+  Future<void> _startRecording() async {
+    if (_recording || _busy) return;
     if (!await _recorder.hasPermission()) {
       if (mounted) _error('Permita o acesso ao microfone.');
       return;
     }
     final path = '${Directory.systemTemp.path}/nexora_${DateTime.now().millisecondsSinceEpoch}.m4a';
-    await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
-    setState(() => _recording = true);
+    await _recorder.start(
+      const RecordConfig(
+        encoder: AudioEncoder.aacLc,
+        bitRate: 64000,
+        sampleRate: 48000,
+        numChannels: 1,
+        autoGain: true,
+        echoCancel: true,
+        noiseSuppress: true,
+      ),
+      path: path,
+    );
+    _recordPath = path;
+    _recordDuration = Duration.zero;
+    _recordLevel = 0;
+    _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) {
+        setState(() => _recordDuration += const Duration(seconds: 1));
+      }
+    });
+    _amplitudeSubscription = _recorder
+        .onAmplitudeChanged(const Duration(milliseconds: 120))
+        .listen((amplitude) {
+      final normalized = ((amplitude.current + 60) / 60).clamp(0.0, 1.0);
+      if (mounted) setState(() => _recordLevel = normalized);
+    });
+    if (mounted) setState(() => _recording = true);
   }
+
+  void _stopRecordingUi() {
+    _recordTimer?.cancel();
+    _recordTimer = null;
+    _amplitudeSubscription?.cancel();
+    _amplitudeSubscription = null;
+    if (mounted) {
+      setState(() {
+        _recording = false;
+        _recordLevel = 0;
+      });
+    }
+  }
+
+  Future<void> _cancelRecording() async {
+    if (!_recording) return;
+    await _recorder.cancel();
+    final path = _recordPath;
+    _recordPath = null;
+    _stopRecordingUi();
+    if (path != null) {
+      final file = File(path);
+      if (await file.exists()) await file.delete();
+    }
+  }
+
+  Future<void> _sendRecording() async {
+    if (!_recording) return;
+    final path = await _recorder.stop() ?? _recordPath;
+    _recordPath = null;
+    _stopRecordingUi();
+    if (path == null) return;
+    final file = File(path);
+    if (!await file.exists()) return;
+    await _upload(
+      await file.readAsBytes(),
+      'voz_${DateTime.now().millisecondsSinceEpoch}.m4a',
+      'audio/mp4',
+      'audio',
+    );
+    if (await file.exists()) await file.delete();
+  }
+
+  String _recordTime() =>
+      '${_recordDuration.inMinutes}:${_recordDuration.inSeconds.remainder(60).toString().padLeft(2, '0')}';
 
   void _attachments() {
     showModalBottomSheet<void>(context: context, builder: (context) => SafeArea(child: Wrap(children: [
@@ -324,12 +393,25 @@ class _ChatScreenState extends State<ChatScreen> {
         Expanded(child: Text(_reply!.body ?? 'Arquivo', maxLines: 1, overflow: TextOverflow.ellipsis)),
         IconButton(onPressed: () => setState(() => _reply = null), icon: const Icon(Icons.close, size: 18)),
       ])),
-      SafeArea(top: false, child: Container(padding: const EdgeInsets.fromLTRB(8, 8, 8, 10), decoration: const BoxDecoration(color: NexoraColors.surface, border: Border(top: BorderSide(color: NexoraColors.outline))), child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        IconButton(onPressed: _busy ? null : _attachments, icon: const Icon(Icons.add_circle_outline)),
-        Expanded(child: TextField(controller: _controller, minLines: 1, maxLines: 5, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(hintText: _recording ? 'Gravando áudio…' : 'Mensagem…'), onChanged: _onTyping, onSubmitted: (_) => _send())),
-        IconButton(onPressed: _busy ? null : _toggleRecording, color: _recording ? NexoraColors.danger : null, icon: Icon(_recording ? Icons.stop_circle_outlined : Icons.mic_none)),
-        IconButton.filled(onPressed: _busy ? null : _send, icon: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send_rounded)),
-      ]))),
+      SafeArea(top: false, child: Container(padding: const EdgeInsets.fromLTRB(8, 8, 8, 10), decoration: const BoxDecoration(color: NexoraColors.surface, border: Border(top: BorderSide(color: NexoraColors.outline))), child: _recording
+          ? Row(children: [
+              IconButton(onPressed: _cancelRecording, color: NexoraColors.danger, icon: const Icon(Icons.delete_outline)),
+              const Icon(Icons.fiber_manual_record, size: 15, color: NexoraColors.danger),
+              const SizedBox(width: 7),
+              Text(_recordTime(), style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(width: 12),
+              Expanded(child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: List.generate(14, (index) {
+                final factor = .25 + ((index % 5) * .16);
+                return AnimatedContainer(duration: const Duration(milliseconds: 100), width: 3, height: 8 + (30 * _recordLevel * factor), decoration: BoxDecoration(color: NexoraColors.primary, borderRadius: BorderRadius.circular(4)));
+              }))),
+              IconButton.filled(onPressed: _sendRecording, icon: const Icon(Icons.send_rounded)),
+            ])
+          : Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              IconButton(onPressed: _busy ? null : _attachments, icon: const Icon(Icons.add_circle_outline)),
+              Expanded(child: TextField(controller: _controller, minLines: 1, maxLines: 5, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'Mensagem…'), onChanged: _onTyping, onSubmitted: (_) => _send())),
+              IconButton(onPressed: _busy ? null : _startRecording, icon: const Icon(Icons.mic_none)),
+              IconButton.filled(onPressed: _busy ? null : _send, icon: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send_rounded)),
+            ]))),
     ]),
   );
 }
@@ -362,10 +444,18 @@ class _MessageBubble extends StatelessWidget {
       decoration: BoxDecoration(color: color, borderRadius: BorderRadius.only(topLeft: const Radius.circular(17), topRight: const Radius.circular(17), bottomLeft: Radius.circular(mine ? 17 : 4), bottomRight: Radius.circular(mine ? 4 : 17))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (message.replyToId != null) const Padding(padding: EdgeInsets.only(bottom: 5), child: Text('↩ Resposta', style: TextStyle(color: NexoraColors.primary, fontSize: 11))),
-        if (!message.isDeleted && message.attachmentPath != null) InkWell(onTap: _open, child: Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(message.type == 'image' ? Icons.image_outlined : message.type == 'audio' ? Icons.play_circle_outline : Icons.insert_drive_file_outlined), const SizedBox(width: 8),
-          Flexible(child: Text(message.attachmentName ?? (message.type == 'audio' ? 'Mensagem de voz' : 'Arquivo'), maxLines: 2, overflow: TextOverflow.ellipsis)),
-        ]))),
+        if (!message.isDeleted && message.attachmentPath != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: message.type == 'image'
+                ? ImageMessageAttachment(message: message, service: service)
+                : message.type == 'audio'
+                    ? AudioMessageAttachment(message: message, service: service)
+                    : InkWell(onTap: _open, child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.insert_drive_file_outlined), const SizedBox(width: 8),
+                        Flexible(child: Text(message.attachmentName ?? 'Arquivo', maxLines: 2, overflow: TextOverflow.ellipsis)),
+                      ])),
+          ),
         if (text != null || message.isDeleted) Text(text ?? 'Conteúdo indisponível', style: TextStyle(color: message.isDeleted ? NexoraColors.mutedText : NexoraColors.text, fontStyle: message.isDeleted ? FontStyle.italic : FontStyle.normal, fontSize: 15)),
         const SizedBox(height: 3),
         Row(mainAxisSize: MainAxisSize.min, children: [
