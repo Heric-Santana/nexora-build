@@ -33,7 +33,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.35.7"
+          flutter-version: "3.38.1"
           channel: stable
           cache: true
 
@@ -57,6 +57,9 @@ jobs:
             /tmp/nexora_android
           mv /tmp/nexora_android/android android
           cp -R platform/android/app/src/main/. android/app/src/main/
+          cp platform/android/app/google-services.json android/app/google-services.json
+          sed -i '/id("com.android.application")/a\    id("com.google.gms.google-services") version "4.5.0" apply false' android/settings.gradle.kts
+          sed -i '/id("com.android.application")/a\    id("com.google.gms.google-services")' android/app/build.gradle.kts
 
       - name: Install dependencies
         working-directory: app_source
@@ -83,14 +86,14 @@ jobs:
         run: |
           mkdir release
           cp app_source/build/app/outputs/flutter-apk/app-release.apk \
-            release/Nexora-0.3.0.apk
-          sha256sum release/Nexora-0.3.0.apk \
-            > release/Nexora-0.3.0.apk.sha256
+            release/Nexora-0.4.0.apk
+          sha256sum release/Nexora-0.4.0.apk \
+            > release/Nexora-0.4.0.apk.sha256
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nexora-APK-0.3.0
+          name: Nexora-APK-0.4.0
           path: release/
           if-no-files-found: error
           compression-level: 0
