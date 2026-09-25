@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/theme/nexora_theme.dart';
 import '../../services/auth_service.dart';
 import '../../services/notification_service.dart';
@@ -22,6 +25,8 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _signingOut = false;
   bool _biometricLock = false;
   bool _notifications = true;
+  bool _updatingAvatar = false;
+  bool _deletingAccount = false;
 
   @override
   void initState() {
@@ -183,6 +188,104 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<void> _changeAvatar() async {
+    final file = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1200,
+      maxHeight: 1200,
+      imageQuality: 88,
+    );
+    if (file == null || !mounted) return;
+    setState(() => _updatingAvatar = true);
+    try {
+      final extension =
+          file.name.contains('.') ? file.name.split('.').last : 'jpg';
+      final updated = await _authService.updateAvatar(
+        bytes: await file.readAsBytes(),
+        extension: extension,
+      );
+      if (mounted) {
+        setState(() => _profile = updated);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Foto de perfil atualizada.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Não foi possível atualizar a foto.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _updatingAvatar = false);
+    }
+  }
+
+  Future<void> _openUrl(String value) async {
+    final uri = Uri.parse(value);
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Não foi possível abrir esta página.')),
+      );
+    }
+  }
+
+  Future<void> _deleteAccount() async {
+    final controller = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Excluir minha conta?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Esta ação é permanente. Seu perfil, sessões e dados associados '
+              'serão removidos. Digite EXCLUIR para confirmar.',
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: controller,
+              autocorrect: false,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(labelText: 'Confirmação'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(context, controller.text.trim() == 'EXCLUIR'),
+            style: FilledButton.styleFrom(
+              backgroundColor: NexoraColors.danger,
+            ),
+            child: const Text('Excluir definitivamente'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (confirmed != true || !mounted) return;
+    setState(() => _deletingAccount = true);
+    try {
+      await NotificationService.instance.disableForCurrentDevice();
+      await _authService.deleteMyAccount();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Não foi possível excluir a conta.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _deletingAccount = false);
+    }
+  }
+
   Future<void> _signOut() async {
     setState(() => _signingOut = true);
     try {
@@ -210,10 +313,34 @@ class _SettingsPageState extends State<SettingsPage> {
             padding: const EdgeInsets.all(18),
             child: Row(
               children: [
-                ProfileAvatar(
-                  name: _profile.displayName,
-                  avatarUrl: _profile.avatarUrl,
-                  radius: 31,
+                Stack(
+                  alignment: Alignment.bottomRight,
+                  children: [
+                    ProfileAvatar(
+                      name: _profile.displayName,
+                      avatarUrl: _profile.avatarUrl,
+                      radius: 31,
+                    ),
+                    Material(
+                      color: NexoraColors.primary,
+                      shape: const CircleBorder(),
+                      child: IconButton(
+                        tooltip: 'Alterar foto de perfil',
+                        onPressed: _updatingAvatar ? null : _changeAvatar,
+                        iconSize: 17,
+                        constraints:
+                            const BoxConstraints.tightFor(width: 32, height: 32),
+                        icon: _updatingAvatar
+                            ? const SizedBox.square(
+                                dimension: 15,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.camera_alt_outlined,
+                                color: Colors.black),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -284,7 +411,35 @@ class _SettingsPageState extends State<SettingsPage> {
         const ListTile(
           leading: Icon(Icons.info_outline),
           title: Text('Versão'),
-          subtitle: Text('Nexora 0.4.0'),
+          subtitle: Text('Nexora 0.6.0'),
+        ),
+        const Divider(height: 32),
+        const ListTile(
+          leading: Icon(Icons.privacy_tip_outlined),
+          title: Text('Privacidade e conta'),
+          subtitle: Text('Seus dados, seus controles.'),
+        ),
+        ListTile(
+          leading: const Icon(Icons.policy_outlined),
+          title: const Text('Política de privacidade'),
+          trailing: const Icon(Icons.open_in_new),
+          onTap: () => _openUrl(AppConfig.privacyUrl),
+        ),
+        ListTile(
+          leading: const Icon(Icons.support_agent_outlined),
+          title: const Text('Suporte e denúncias'),
+          trailing: const Icon(Icons.open_in_new),
+          onTap: () => _openUrl(AppConfig.supportUrl),
+        ),
+        ListTile(
+          leading: const Icon(Icons.delete_forever_outlined,
+              color: NexoraColors.danger),
+          title: Text(
+            _deletingAccount ? 'Excluindo conta…' : 'Excluir minha conta',
+            style: const TextStyle(color: NexoraColors.danger),
+          ),
+          subtitle: const Text('Remove permanentemente a conta e os dados.'),
+          onTap: _deletingAccount ? null : _deleteAccount,
         ),
         const SizedBox(height: 18),
         OutlinedButton.icon(
