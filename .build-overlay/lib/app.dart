@@ -11,6 +11,7 @@ import 'screens/auth/auth_screen.dart';
 import 'screens/auth/pending_approval_screen.dart';
 import 'screens/home/home_screen.dart';
 import 'services/auth_service.dart';
+import 'services/notification_service.dart';
 
 class NexoraApp extends StatelessWidget {
   const NexoraApp({super.key});
@@ -83,8 +84,20 @@ class _SessionGateState extends State<SessionGate> {
     super.initState();
     final auth = Supabase.instance.client.auth;
     _session = auth.currentSession;
+    if (_session != null) {
+      unawaited(NotificationService.instance.syncForSignedInUser(
+        requestPermission: true,
+      ));
+    }
     _subscription = auth.onAuthStateChange.listen((state) {
       if (!mounted) return;
+      if (state.session == null) {
+        unawaited(NotificationService.instance.clearLocalRegistration());
+      } else {
+        unawaited(NotificationService.instance.syncForSignedInUser(
+          requestPermission: true,
+        ));
+      }
       setState(() => _session = state.session);
     });
   }
