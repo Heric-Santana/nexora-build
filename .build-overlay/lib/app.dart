@@ -310,14 +310,23 @@ class _IncomingCallGateState extends State<IncomingCallGate> {
 
   Future<void> _showIncoming(NexoraCall call) async {
     if (!mounted) return;
+    String callerName;
+    try {
+      callerName = await _service.callerDisplayName(call.callerId);
+    } catch (_) {
+      callerName = 'Contato Nexora';
+    }
+    if (!mounted) return;
     final accepted = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
         icon: Icon(call.isVideo ? Icons.videocam : Icons.call,
             color: NexoraColors.primary, size: 38),
-        title: Text(call.isVideo ? 'Videochamada recebida' : 'Ligação recebida'),
-        content: const Text('Um contato da Nexora está ligando para você.'),
+        title: Text(callerName),
+        content: Text(call.isVideo
+            ? '$callerName está fazendo uma videochamada.'
+            : '$callerName está ligando para você.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -337,7 +346,7 @@ class _IncomingCallGateState extends State<IncomingCallGate> {
       await _service.answer(call.id);
       if (mounted) {
         await Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => CallScreen(call: call, title: 'Contato Nexora'),
+          builder: (_) => CallScreen(call: call, title: callerName),
         ));
       }
     }
