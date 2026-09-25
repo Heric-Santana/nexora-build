@@ -2,12 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/theme/nexora_theme.dart';
-import '../../core/utils/phone_utils.dart';
 import '../../core/widgets/nexora_logo.dart';
 import '../../services/auth_service.dart';
-import 'otp_screen.dart';
-
-enum AuthMethod { phone, email }
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -18,20 +14,17 @@ class AuthScreen extends StatefulWidget {
 
 class _AuthScreenState extends State<AuthScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _phoneController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _nameController = TextEditingController();
   final _authService = AuthService();
 
-  AuthMethod _method = AuthMethod.email;
   bool _registering = false;
   bool _loading = false;
   bool _obscurePassword = true;
 
   @override
   void dispose() {
-    _phoneController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _nameController.dispose();
@@ -43,20 +36,7 @@ class _AuthScreenState extends State<AuthScreen> {
     setState(() => _loading = true);
 
     try {
-      if (_method == AuthMethod.phone) {
-        final phone = normalizeBrazilianPhone(_phoneController.text);
-        await _authService.sendPhoneOtp(
-          phone: phone,
-          shouldCreateUser: _registering,
-          fullName: _registering ? _nameController.text : null,
-        );
-        if (!mounted) return;
-        await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => OtpScreen(phone: phone),
-          ),
-        );
-      } else if (_registering) {
+      if (_registering) {
         final signedIn = await _authService.signUpWithEmail(
           email: _emailController.text,
           password: _passwordController.text,
@@ -140,35 +120,12 @@ class _AuthScreenState extends State<AuthScreen> {
                     const SizedBox(height: 12),
                     Text(
                       _registering
-                          ? 'Solicite seu acesso privado'
+                          ? 'Crie sua conta Nexora'
                           : 'Conecte-se de verdade',
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: NexoraColors.mutedText),
                     ),
                     const SizedBox(height: 30),
-                    SegmentedButton<AuthMethod>(
-                      segments: const [
-                        ButtonSegment(
-                          value: AuthMethod.phone,
-                          icon: Icon(Icons.phone_outlined),
-                          label: Text('Telefone'),
-                          enabled: false,
-                        ),
-                        ButtonSegment(
-                          value: AuthMethod.email,
-                          icon: Icon(Icons.mail_outline),
-                          label: Text('E-mail'),
-                        ),
-                      ],
-                      selected: {_method},
-                      showSelectedIcon: false,
-                      onSelectionChanged: _loading
-                          ? null
-                          : (selection) {
-                              setState(() => _method = selection.first);
-                            },
-                    ),
-                    const SizedBox(height: 20),
                     if (_registering) ...[
                       TextFormField(
                         controller: _nameController,
@@ -187,24 +144,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       ),
                       const SizedBox(height: 14),
                     ],
-                    if (_method == AuthMethod.phone)
-                      TextFormField(
-                        controller: _phoneController,
-                        keyboardType: TextInputType.phone,
-                        autofillHints: const [AutofillHints.telephoneNumber],
-                        decoration: const InputDecoration(
-                          labelText: 'Número de telefone',
-                          hintText: '+55 69 99999-9999',
-                          prefixIcon: Icon(Icons.smartphone_outlined),
-                        ),
-                        validator: (value) {
-                          if (!isValidBrazilianPhone(value ?? '')) {
-                            return 'Informe DDD e número válidos.';
-                          }
-                          return null;
-                        },
-                      )
-                    else ...[
+                    ...[
                       TextFormField(
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,
@@ -260,17 +200,11 @@ class _AuthScreenState extends State<AuthScreen> {
                               height: 20,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : Icon(
-                              _method == AuthMethod.phone
-                                  ? Icons.arrow_forward
-                                  : Icons.login,
-                            ),
+                          : const Icon(Icons.login),
                       label: Text(
                         _loading
                             ? 'Aguarde...'
-                            : _method == AuthMethod.phone
-                                ? 'Receber código'
-                                : _registering
+                            : _registering
                                     ? 'Criar conta'
                                     : 'Entrar',
                       ),
@@ -300,8 +234,8 @@ class _AuthScreenState extends State<AuthScreen> {
                         SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'O Nexora está em fase privada. O acesso por '
-                            'telefone será ativado após a configuração do SMS.',
+                            'Seu e-mail é usado somente para acesso e nunca é '
+                            'exibido para outros usuários.',
                             style: TextStyle(
                               color: NexoraColors.mutedText,
                               fontSize: 12,

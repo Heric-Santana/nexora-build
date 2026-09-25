@@ -46,6 +46,9 @@ jobs:
           mkdir app_source
           unzip -q /tmp/NEXORA_MVP_0.1.0.zip -d app_source
           cp -R .build-overlay/. app_source/
+          rm -f app_source/lib/screens/auth/otp_screen.dart
+          rm -f app_source/lib/core/utils/phone_utils.dart
+          rm -f app_source/test/phone_utils_test.dart
 
       - name: Generate Android project
         working-directory: app_source
@@ -86,14 +89,14 @@ jobs:
         run: |
           mkdir release
           cp app_source/build/app/outputs/flutter-apk/app-release.apk \
-            release/Nexora-0.4.0.apk
-          sha256sum release/Nexora-0.4.0.apk \
-            > release/Nexora-0.4.0.apk.sha256
+            release/Nexora-0.5.0.apk
+          sha256sum release/Nexora-0.5.0.apk \
+            > release/Nexora-0.5.0.apk.sha256
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nexora-APK-0.4.0
+          name: Nexora-APK-0.5.0
           path: release/
           if-no-files-found: error
           compression-level: 0
