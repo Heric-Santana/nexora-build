@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/conversation.dart';
 import '../models/message.dart';
 import '../models/profile.dart';
+import 'notification_service.dart';
 
 class ChatService {
   ChatService({SupabaseClient? client})
@@ -106,6 +107,11 @@ class ChatService {
       'body': cleanBody,
       'reply_to_id': replyToId,
     });
+    unawaited(NotificationService.instance.notifyConversation(
+      conversationId: conversationId,
+      preview: cleanBody,
+      messageType: 'text',
+    ));
   }
 
   Future<void> sendAttachment({
@@ -137,6 +143,17 @@ class ChatService {
         'attachment_mime': mimeType,
         'attachment_size': bytes.length,
       });
+      unawaited(NotificationService.instance.notifyConversation(
+        conversationId: conversationId,
+        preview: caption?.trim().isNotEmpty == true
+            ? caption!.trim()
+            : messageType == 'image'
+                ? 'Enviou uma foto'
+                : messageType == 'audio'
+                    ? 'Enviou um áudio'
+                    : 'Enviou um arquivo',
+        messageType: messageType,
+      ));
     } catch (_) {
       await _client.storage.from('chat-media').remove([path]);
       rethrow;
