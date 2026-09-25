@@ -45,7 +45,10 @@ jobs:
             | sha256sum -c -
           mkdir app_source
           unzip -q /tmp/NEXORA_MVP_0.1.0.zip -d app_source
-          cp -R .build-overlay/. app_source/\n          rm -f app_source/lib/screens/auth/otp_screen.dart\n          rm -f app_source/lib/core/utils/phone_utils.dart\n          rm -f app_source/test/phone_utils_test.dart
+          cp -R .build-overlay/. app_source/
+          rm -f app_source/lib/screens/auth/otp_screen.dart
+          rm -f app_source/lib/core/utils/phone_utils.dart
+          rm -f app_source/test/phone_utils_test.dart
 
       - name: Generate Android project
         working-directory: app_source
