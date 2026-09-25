@@ -267,13 +267,7 @@ class ChatService {
 
     final dynamic data;
     if (safeTerm.isEmpty) {
-      data = await _client
-          .from('profiles')
-          .select('id, full_name, username, avatar_url, status')
-          .eq('status', 'active')
-          .neq('id', _userId)
-          .order('full_name')
-          .limit(30);
+      return const <UserProfile>[];
     } else {
       data = await _client
           .from('profiles')
@@ -291,6 +285,21 @@ class ChatService {
         .cast<Map<String, dynamic>>()
         .map(UserProfile.fromMap)
         .toList(growable: false);
+  }
+
+  Future<List<UserProfile>> getContacts() async {
+    final data = await _client.rpc('get_my_contacts');
+    return (data as List<dynamic>)
+        .cast<Map<String, dynamic>>()
+        .map(UserProfile.fromMap)
+        .toList(growable: false);
+  }
+
+  Future<void> addContact(String contactId) async {
+    await _client.from('contacts').upsert({
+      'owner_id': _userId,
+      'contact_id': contactId,
+    });
   }
 
   Future<String> startDirectConversation(String otherUserId) async {
