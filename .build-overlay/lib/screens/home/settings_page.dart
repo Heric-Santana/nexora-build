@@ -411,7 +411,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const ListTile(
           leading: Icon(Icons.info_outline),
           title: Text('Versão'),
-          subtitle: Text('Nexora 0.6.3'),
+          subtitle: Text('Nexora 0.7.0'),
         ),
         const Divider(height: 32),
         const ListTile(
