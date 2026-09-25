@@ -200,6 +200,71 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _conversationAction(String action) async {
+    if (action == 'report') {
+      final reason = await showDialog<String>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('Denunciar conversa'),
+          children: [
+            SimpleDialogOption(onPressed: () => Navigator.pop(context, 'spam'), child: const Text('Spam')),
+            SimpleDialogOption(onPressed: () => Navigator.pop(context, 'harassment'), child: const Text('Assédio ou ameaça')),
+            SimpleDialogOption(onPressed: () => Navigator.pop(context, 'impersonation'), child: const Text('Falsa identidade')),
+            SimpleDialogOption(onPressed: () => Navigator.pop(context, 'illegal'), child: const Text('Conteúdo ilegal')),
+            SimpleDialogOption(onPressed: () => Navigator.pop(context, 'other'), child: const Text('Outro motivo')),
+          ],
+        ),
+      );
+      if (reason == null) return;
+      try {
+        await _service.reportConversation(
+          conversationId: widget.conversationId,
+          reason: reason,
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Denúncia enviada para análise.')),
+          );
+        }
+      } catch (_) {
+        if (mounted) _error('Não foi possível enviar a denúncia.');
+      }
+      return;
+    }
+
+    if (action == 'block') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Bloquear este usuário?'),
+          content: const Text(
+            'Você deixará de receber mensagens e notificações desta pessoa.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Bloquear'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+      try {
+        final otherId =
+            await _service.getOtherParticipantId(widget.conversationId);
+        if (otherId == null) throw StateError('Contato não encontrado.');
+        await _service.blockUser(otherId);
+        if (mounted) Navigator.pop(context);
+      } catch (_) {
+        if (mounted) _error('Não foi possível bloquear este usuário.');
+      }
+    }
+  }
+
   void _afterRender() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -220,6 +285,26 @@ class _ChatScreenState extends State<ChatScreen> {
     ]), actions: [
       IconButton(tooltip: 'Ligação de voz', onPressed: () => _startCall(false), icon: const Icon(Icons.call_outlined)),
       IconButton(tooltip: 'Videochamada', onPressed: () => _startCall(true), icon: const Icon(Icons.videocam_outlined)),
+      PopupMenuButton<String>(
+        tooltip: 'Segurança da conversa',
+        onSelected: _conversationAction,
+        itemBuilder: (_) => const [
+          PopupMenuItem(
+            value: 'report',
+            child: ListTile(
+              leading: Icon(Icons.flag_outlined),
+              title: Text('Denunciar'),
+            ),
+          ),
+          PopupMenuItem(
+            value: 'block',
+            child: ListTile(
+              leading: Icon(Icons.block, color: NexoraColors.danger),
+              title: Text('Bloquear usuário'),
+            ),
+          ),
+        ],
+      ),
     ]),
     body: Column(children: [
       Expanded(child: StreamBuilder<List<ChatMessage>>(stream: _messages, builder: (context, snapshot) {
