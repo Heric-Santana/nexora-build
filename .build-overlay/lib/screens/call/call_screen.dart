@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:livekit_client/livekit_client.dart';
 
@@ -22,11 +24,23 @@ class _CallScreenState extends State<CallScreen> {
   bool _microphone = true;
   bool _camera = true;
   String? _error;
+  StreamSubscription<NexoraCall?>? _callSubscription;
+  bool _closing = false;
 
   @override
   void initState() {
     super.initState();
     _camera = widget.call.isVideo;
+    _callSubscription = _service.watchCall(widget.call.id).listen((call) {
+      if (!mounted || _closing || call == null) return;
+      if (call.status == 'ended' ||
+          call.status == 'declined' ||
+          call.status == 'missed') {
+        _closing = true;
+        unawaited(_disconnectRoom());
+        Navigator.of(context).pop();
+      }
+    });
     _connect();
   }
 
@@ -111,20 +125,28 @@ class _CallScreenState extends State<CallScreen> {
   }
 
   Future<void> _hangUp() async {
+    if (_closing) return;
+    _closing = true;
     await _service.end(widget.call.id);
+    await _disconnectRoom();
     if (mounted) {
       Navigator.pop(context);
     }
   }
 
+  Future<void> _disconnectRoom() async {
+    final room = _room;
+    _room = null;
+    if (room == null) return;
+    room.removeListener(_roomChanged);
+    await room.disconnect();
+    await room.dispose();
+  }
+
   @override
   void dispose() {
-    final room = _room;
-    if (room != null) {
-      room.removeListener(_roomChanged);
-      room.disconnect();
-      room.dispose();
-    }
+    _callSubscription?.cancel();
+    unawaited(_disconnectRoom());
     super.dispose();
   }
 
