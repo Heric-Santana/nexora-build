@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/profile.dart';
@@ -85,6 +87,47 @@ class AuthService {
   }
 
   Future<void> signOut() => _client.auth.signOut();
+
+  Future<UserProfile> updateAvatar({
+    required Uint8List bytes,
+    required String extension,
+  }) async {
+    final user = currentUser;
+    if (user == null) throw StateError('Sessão não encontrada.');
+    final safeExtension =
+        const {'jpg', 'jpeg', 'png', 'webp'}.contains(extension.toLowerCase())
+            ? extension.toLowerCase()
+            : 'jpg';
+    final path = user.id + '/avatar.' + safeExtension;
+    await _client.storage.from('avatars').uploadBinary(
+      path,
+      bytes,
+      fileOptions: const FileOptions(upsert: true),
+    );
+    final publicUrl = _client.storage.from('avatars').getPublicUrl(path);
+    final cacheBusted = publicUrl +
+        '?v=' +
+        DateTime.now().millisecondsSinceEpoch.toString();
+    final row = await _client
+        .from('profiles')
+        .update({
+          'avatar_url': cacheBusted,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('id', user.id)
+        .select(
+            'id, full_name, username, avatar_url, status, about, last_seen_at, show_last_seen')
+        .single();
+    return UserProfile.fromMap(row);
+  }
+
+  Future<void> deleteMyAccount() async {
+    final response = await _client.functions.invoke('delete-account');
+    if (response.status < 200 || response.status >= 300) {
+      throw StateError('Não foi possível excluir a conta.');
+    }
+    await _client.auth.signOut(scope: SignOutScope.global);
+  }
 
   Future<void> touchLastSeen() async {
     final user = currentUser;
