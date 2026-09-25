@@ -29,7 +29,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
   @override
   void initState() {
     super.initState();
-    _results = _chatService.searchPeople('');
+    _results = _chatService.getContacts();
   }
 
   @override
@@ -44,7 +44,11 @@ class _NewChatScreenState extends State<NewChatScreen> {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 320), () {
       if (!mounted) return;
-      setState(() => _results = _chatService.searchPeople(value));
+      setState(() {
+        _results = value.trim().isEmpty
+            ? _chatService.getContacts()
+            : _chatService.searchPeople(value);
+      });
     });
   }
 
@@ -57,6 +61,9 @@ class _NewChatScreenState extends State<NewChatScreen> {
     }
     setState(() => _openingUserId = person.id);
     try {
+      if (_searchController.text.trim().isNotEmpty) {
+        await _chatService.addContact(person.id);
+      }
       final conversationId =
           await _chatService.startDirectConversation(person.id);
       if (!mounted) return;
