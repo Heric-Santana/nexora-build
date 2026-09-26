@@ -102,154 +102,218 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Align(
-                      alignment: Alignment.center,
-                      child: NexoraLogo(size: 104),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      _registering
-                          ? 'Crie sua conta Nexora'
-                          : 'Conecte-se de verdade',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: NexoraColors.mutedText),
-                    ),
-                    const SizedBox(height: 30),
-                    if (_registering) ...[
-                      TextFormField(
-                        controller: _nameController,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(
-                          labelText: 'Seu nome',
-                          prefixIcon: Icon(Icons.person_outline),
-                        ),
-                        validator: (value) {
-                          if (!_registering) return null;
-                          if ((value ?? '').trim().length < 3) {
-                            return 'Informe seu nome.';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                    ],
-                    ...[
-                      TextFormField(
-                        controller: _emailController,
-                        keyboardType: TextInputType.emailAddress,
-                        autofillHints: const [AutofillHints.email],
-                        decoration: const InputDecoration(
-                          labelText: 'E-mail',
-                          prefixIcon: Icon(Icons.mail_outline),
-                        ),
-                        validator: (value) {
-                          final email = (value ?? '').trim();
-                          if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-                              .hasMatch(email)) {
-                            return 'Informe um e-mail válido.';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: _passwordController,
-                        obscureText: _obscurePassword,
-                        autofillHints: _registering
-                            ? const [AutofillHints.newPassword]
-                            : const [AutofillHints.password],
-                        decoration: InputDecoration(
-                          labelText: 'Senha',
-                          prefixIcon: const Icon(Icons.lock_outline),
-                          suffixIcon: IconButton(
-                            onPressed: () => setState(
-                              () => _obscurePassword = !_obscurePassword,
-                            ),
-                            icon: Icon(
-                              _obscurePassword
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                            ),
-                          ),
-                        ),
-                        validator: (value) {
-                          if ((value ?? '').length < 8) {
-                            return 'Use pelo menos 8 caracteres.';
-                          }
-                          return null;
-                        },
-                      ),
-                    ],
-                    const SizedBox(height: 20),
-                    FilledButton.icon(
-                      onPressed: _loading ? null : _submit,
-                      icon: _loading
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.login),
-                      label: Text(
-                        _loading
-                            ? 'Aguarde...'
-                            : _registering
-                                    ? 'Criar conta'
-                                    : 'Entrar',
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    TextButton(
-                      onPressed: _loading
-                          ? null
-                          : () => setState(() {
-                                _registering = !_registering;
-                              }),
-                      child: Text(
-                        _registering
-                            ? 'Já tenho uma conta'
-                            : 'Criar uma conta',
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    const Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.shield_outlined,
-                          size: 18,
-                          color: NexoraColors.primary,
-                        ),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Seu e-mail é usado somente para acesso e nunca é '
-                            'exibido para outros usuários.',
-                            style: TextStyle(
-                              color: NexoraColors.mutedText,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+      body: Stack(
+        children: [
+          const Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment.topCenter,
+                  radius: 1.15,
+                  colors: [
+                    Color(0x332EEA82),
+                    NexoraColors.background,
+                    NexoraColors.background,
                   ],
+                  stops: [0, .42, 1],
                 ),
               ),
             ),
           ),
-        ),
+          SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(22, 28, 22, 28),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Center(child: NexoraLogo(size: 96)),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Nexora',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 34,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -1.2,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _registering
+                            ? 'Crie seu perfil e comece a conversar.'
+                            : 'Suas conversas, do seu jeito.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: NexoraColors.mutedText,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 28),
+                      Container(
+                        padding: const EdgeInsets.all(22),
+                        decoration: BoxDecoration(
+                          color: NexoraColors.surface,
+                          borderRadius: BorderRadius.circular(28),
+                          border: Border.all(color: NexoraColors.outline),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x66000000),
+                              blurRadius: 30,
+                              offset: Offset(0, 14),
+                            ),
+                          ],
+                        ),
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                _registering ? 'Nova conta' : 'Bem-vindo de volta',
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -.4,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                _registering
+                                    ? 'Use um e-mail válido para confirmar seu acesso.'
+                                    : 'Entre com seu e-mail e sua senha.',
+                                style: const TextStyle(
+                                  color: NexoraColors.mutedText,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              const SizedBox(height: 22),
+                              if (_registering) ...[
+                                TextFormField(
+                                  controller: _nameController,
+                                  textCapitalization: TextCapitalization.words,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Seu nome',
+                                    prefixIcon: Icon(Icons.person_outline_rounded),
+                                  ),
+                                  validator: (value) {
+                                    if (!_registering) return null;
+                                    return (value ?? '').trim().length < 3
+                                        ? 'Informe seu nome.'
+                                        : null;
+                                  },
+                                ),
+                                const SizedBox(height: 14),
+                              ],
+                              TextFormField(
+                                controller: _emailController,
+                                keyboardType: TextInputType.emailAddress,
+                                autofillHints: const [AutofillHints.email],
+                                decoration: const InputDecoration(
+                                  labelText: 'E-mail',
+                                  prefixIcon: Icon(Icons.alternate_email_rounded),
+                                ),
+                                validator: (value) {
+                                  final email = (value ?? '').trim();
+                                  return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                                          .hasMatch(email)
+                                      ? null
+                                      : 'Informe um e-mail válido.';
+                                },
+                              ),
+                              const SizedBox(height: 14),
+                              TextFormField(
+                                controller: _passwordController,
+                                obscureText: _obscurePassword,
+                                autofillHints: _registering
+                                    ? const [AutofillHints.newPassword]
+                                    : const [AutofillHints.password],
+                                decoration: InputDecoration(
+                                  labelText: 'Senha',
+                                  prefixIcon:
+                                      const Icon(Icons.lock_outline_rounded),
+                                  suffixIcon: IconButton(
+                                    tooltip: _obscurePassword
+                                        ? 'Mostrar senha'
+                                        : 'Ocultar senha',
+                                    onPressed: () => setState(() =>
+                                        _obscurePassword = !_obscurePassword),
+                                    icon: Icon(
+                                      _obscurePassword
+                                          ? Icons.visibility_outlined
+                                          : Icons.visibility_off_outlined,
+                                    ),
+                                  ),
+                                ),
+                                validator: (value) =>
+                                    (value ?? '').length < 8
+                                        ? 'Use pelo menos 8 caracteres.'
+                                        : null,
+                              ),
+                              const SizedBox(height: 20),
+                              FilledButton.icon(
+                                onPressed: _loading ? null : _submit,
+                                icon: _loading
+                                    ? const SizedBox.square(
+                                        dimension: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : Icon(_registering
+                                        ? Icons.person_add_alt_1_rounded
+                                        : Icons.arrow_forward_rounded),
+                                label: Text(_loading
+                                    ? 'Aguarde...'
+                                    : _registering
+                                        ? 'Criar minha conta'
+                                        : 'Entrar na Nexora'),
+                              ),
+                              const SizedBox(height: 10),
+                              TextButton(
+                                onPressed: _loading
+                                    ? null
+                                    : () => setState(
+                                        () => _registering = !_registering),
+                                child: Text(_registering
+                                    ? 'Já tenho uma conta'
+                                    : 'Ainda não tenho conta'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.lock_rounded,
+                            size: 15,
+                            color: NexoraColors.primary,
+                          ),
+                          SizedBox(width: 7),
+                          Flexible(
+                            child: Text(
+                              'Seu e-mail nunca é exibido para outras pessoas.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: NexoraColors.mutedText,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
