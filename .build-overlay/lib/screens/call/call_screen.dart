@@ -154,38 +154,192 @@ class _CallScreenState extends State<CallScreen> {
   Widget build(BuildContext context) {
     final remote = _videoTrack(local: false);
     final local = _videoTrack(local: true);
+    final status = _error ??
+        (_connecting ? 'Conectando…' : 'Chamada protegida pela Nexora');
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) {
-          _hangUp();
-        }
+        if (!didPop) _hangUp();
       },
       child: Scaffold(
         backgroundColor: Colors.black,
         body: SafeArea(
-          child: Stack(children: [
-            Positioned.fill(
-              child: remote != null
-                  ? VideoTrackRenderer(remote, fit: VideoViewFit.cover)
-                  : Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      const CircleAvatar(radius: 48, backgroundColor: NexoraColors.surfaceHigh, child: Icon(Icons.person, size: 50)),
-                      const SizedBox(height: 18),
-                      Text(widget.title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 8),
-                      Text(_error ?? (_connecting ? 'Conectando…' : 'Aguardando a outra pessoa…'), style: const TextStyle(color: NexoraColors.mutedText)),
-                      if (_connecting) const Padding(padding: EdgeInsets.only(top: 18), child: CircularProgressIndicator()),
-                    ])),
-            ),
-            if (local != null)
-              Positioned(top: 18, right: 14, width: 110, height: 160,
-                child: ClipRRect(borderRadius: BorderRadius.circular(16), child: VideoTrackRenderer(local, fit: VideoViewFit.cover))),
-            Positioned(left: 20, right: 20, bottom: 28, child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-              _CallButton(icon: _microphone ? Icons.mic : Icons.mic_off, onPressed: _toggleMicrophone),
-              _CallButton(icon: _camera ? Icons.videocam : Icons.videocam_off, onPressed: _toggleCamera),
-              _CallButton(icon: Icons.call_end, color: NexoraColors.danger, onPressed: _hangUp),
-            ])),
-          ]),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: remote != null
+                    ? VideoTrackRenderer(remote, fit: VideoViewFit.cover)
+                    : const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: RadialGradient(
+                            center: Alignment.topCenter,
+                            radius: 1.15,
+                            colors: [
+                              Color(0x552EEA82),
+                              Color(0xFF101914),
+                              Colors.black,
+                            ],
+                            stops: [0, .48, 1],
+                          ),
+                        ),
+                      ),
+              ),
+              if (remote == null)
+                Positioned.fill(
+                  child: Column(
+                    children: [
+                      const Spacer(flex: 2),
+                      Container(
+                        width: 116,
+                        height: 116,
+                        decoration: BoxDecoration(
+                          color: NexoraColors.surfaceHigh,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: const Color(0x552EEA82),
+                            width: 3,
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x552EEA82),
+                              blurRadius: 36,
+                              spreadRadius: 3,
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.person_rounded,
+                          size: 62,
+                          color: NexoraColors.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      Text(
+                        widget.title,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -.7,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0x99101613),
+                          borderRadius: BorderRadius.circular(30),
+                          border: Border.all(color: NexoraColors.outline),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_connecting) ...[
+                              const SizedBox.square(
+                                dimension: 13,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ] else
+                              const Padding(
+                                padding: EdgeInsets.only(right: 7),
+                                child: Icon(
+                                  Icons.lock_rounded,
+                                  size: 14,
+                                  color: NexoraColors.primary,
+                                ),
+                              ),
+                            Text(
+                              status,
+                              style: const TextStyle(
+                                color: NexoraColors.mutedText,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(flex: 3),
+                    ],
+                  ),
+                ),
+              Positioned(
+                top: 12,
+                left: 14,
+                child: IconButton.filledTonal(
+                  tooltip: 'Minimizar',
+                  onPressed: () => Navigator.maybePop(context),
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                ),
+              ),
+              if (local != null)
+                Positioned(
+                  top: 18,
+                  right: 14,
+                  width: 112,
+                  height: 166,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: const Color(0x662EEA82),
+                        width: 2,
+                      ),
+                      boxShadow: const [
+                        BoxShadow(color: Colors.black54, blurRadius: 18),
+                      ],
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child:
+                        VideoTrackRenderer(local, fit: VideoViewFit.cover),
+                  ),
+                ),
+              Positioned(
+                left: 14,
+                right: 14,
+                bottom: 18,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xE6141916),
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(color: NexoraColors.outline),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _CallButton(
+                        icon: _microphone ? Icons.mic_rounded : Icons.mic_off,
+                        label: _microphone ? 'Microfone' : 'Silenciado',
+                        active: _microphone,
+                        onPressed: _toggleMicrophone,
+                      ),
+                      _CallButton(
+                        icon: _camera
+                            ? Icons.videocam_rounded
+                            : Icons.videocam_off_rounded,
+                        label: _camera ? 'Câmera' : 'Sem câmera',
+                        active: _camera,
+                        onPressed: _toggleCamera,
+                      ),
+                      _CallButton(
+                        icon: Icons.call_end_rounded,
+                        label: 'Encerrar',
+                        color: NexoraColors.danger,
+                        onPressed: _hangUp,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -193,15 +347,45 @@ class _CallScreenState extends State<CallScreen> {
 }
 
 class _CallButton extends StatelessWidget {
-  const _CallButton({required this.icon, required this.onPressed, this.color});
+  const _CallButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.color,
+    this.active = true,
+  });
+
   final IconData icon;
+  final String label;
   final VoidCallback onPressed;
   final Color? color;
+  final bool active;
 
   @override
-  Widget build(BuildContext context) => IconButton.filled(
-        onPressed: onPressed,
-        style: IconButton.styleFrom(backgroundColor: color ?? const Color(0xCC303030), fixedSize: const Size(58, 58)),
-        icon: Icon(icon, size: 28),
+  Widget build(BuildContext context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton.filled(
+            onPressed: onPressed,
+            style: IconButton.styleFrom(
+              backgroundColor: color ??
+                  (active
+                      ? const Color(0xFF2B3831)
+                      : const Color(0xFF39423D)),
+              foregroundColor: Colors.white,
+              fixedSize: const Size(58, 58),
+            ),
+            icon: Icon(icon, size: 27),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            style: const TextStyle(
+              color: NexoraColors.mutedText,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       );
 }
