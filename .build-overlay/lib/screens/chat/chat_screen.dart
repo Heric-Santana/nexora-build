@@ -379,10 +379,21 @@ class _ChatScreenState extends State<ChatScreen> {
       Expanded(child: StreamBuilder<List<ChatMessage>>(stream: _messages, builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) return const Center(child: CircularProgressIndicator());
         if (snapshot.hasError) return const Center(child: Text('Não foi possível carregar as mensagens.'));
-        final messages = snapshot.data ?? const <ChatMessage>[];
+        final messages = List<ChatMessage>.of(
+          snapshot.data ?? const <ChatMessage>[],
+        )..sort((first, second) {
+            final byDate = first.createdAt.compareTo(second.createdAt);
+            return byDate != 0 ? byDate : first.id.compareTo(second.id);
+          });
         _afterRender();
         if (messages.isEmpty) return const _EmptyChat();
-        return ListView.builder(controller: _scroll, padding: const EdgeInsets.fromLTRB(12, 14, 12, 18), itemCount: messages.length, itemBuilder: (context, index) {
+        return ListView.builder(
+          controller: _scroll,
+          reverse: false,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(12, 14, 12, 18),
+          itemCount: messages.length,
+          itemBuilder: (context, index) {
           final message = messages[index];
           final mine = message.senderId == _userId;
           return GestureDetector(onLongPress: () => _actions(message, mine), child: _MessageBubble(message: message, mine: mine, service: _service));
