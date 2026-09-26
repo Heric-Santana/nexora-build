@@ -1,7 +1,7 @@
 name: nexora
 description: Aplicativo privado de mensagens em tempo real.
 publish_to: "none"
-version: 0.8.1+13
+version: 0.9.0+14
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
