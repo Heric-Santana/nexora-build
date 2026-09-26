@@ -99,10 +99,19 @@ class AuthService {
             ? extension.toLowerCase()
             : 'jpg';
     final path = '${user.id}/avatar.$safeExtension';
+    final contentType = switch (safeExtension) {
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      _ => 'image/jpeg',
+    };
     await _client.storage.from('avatars').uploadBinary(
       path,
       bytes,
-      fileOptions: const FileOptions(upsert: true),
+      fileOptions: FileOptions(
+        upsert: true,
+        contentType: contentType,
+        cacheControl: '3600',
+      ),
     );
     final publicUrl = _client.storage.from('avatars').getPublicUrl(path);
     final cacheBusted =
