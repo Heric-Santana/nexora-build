@@ -326,33 +326,36 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       ),
                       Positioned(
-                        right: 0,
-                        bottom: 0,
-                        child: Material(
-                          color: NexoraColors.primary,
-                          shape: const CircleBorder(),
-                          elevation: 2,
-                          child: IconButton(
-                            tooltip: 'Alterar foto de perfil',
-                            onPressed: _updatingAvatar ? null : _changeAvatar,
-                            iconSize: 17,
-                            padding: EdgeInsets.zero,
-                            alignment: Alignment.center,
-                            constraints: const BoxConstraints.tightFor(
-                              width: 32,
-                              height: 32,
+                        right: -3,
+                        bottom: -3,
+                        child: Tooltip(
+                          message: 'Alterar foto de perfil',
+                          child: Material(
+                            color: NexoraColors.primary,
+                            shape: const CircleBorder(),
+                            clipBehavior: Clip.antiAlias,
+                            elevation: 2,
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: _updatingAvatar ? null : _changeAvatar,
+                              child: SizedBox.square(
+                                dimension: 32,
+                                child: Center(
+                                  child: _updatingAvatar
+                                      ? const SizedBox.square(
+                                          dimension: 15,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.camera_alt_outlined,
+                                          size: 17,
+                                          color: Colors.black,
+                                        ),
+                                ),
+                              ),
                             ),
-                            icon: _updatingAvatar
-                                ? const SizedBox.square(
-                                    dimension: 15,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(
-                                    Icons.camera_alt_outlined,
-                                    color: Colors.black,
-                                  ),
                           ),
                         ),
                       ),
@@ -428,7 +431,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const ListTile(
           leading: Icon(Icons.info_outline),
           title: Text('Versão'),
-          subtitle: Text('Nexora 0.7.1'),
+          subtitle: Text('Nexora 0.8.1'),
         ),
         const Divider(height: 32),
         const ListTile(
