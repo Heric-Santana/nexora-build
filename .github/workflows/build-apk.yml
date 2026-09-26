@@ -53,6 +53,16 @@ jobs:
           sed -i '/id("com.android.application")/a\    id("com.google.gms.google-services") version "4.5.0" apply false' android/settings.gradle.kts
           sed -i '/id("com.android.application")/a\    id("com.google.gms.google-services")' android/app/build.gradle.kts
           sed -i 's/targetSdk = flutter.targetSdkVersion/targetSdk = 36/' android/app/build.gradle.kts
+          sed -i '/compileOptions {/a\        isCoreLibraryDesugaringEnabled = true' android/app/build.gradle.kts
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.VIBRATE" />' android/app/src/main/AndroidManifest.xml
+          sed -i '/android:name=".MainActivity"/a\            android:showWhenLocked="true"\n            android:turnScreenOn="true"' android/app/src/main/AndroidManifest.xml
+          sed -i '/<\/application>/i\        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="nexora_messages" />' android/app/src/main/AndroidManifest.xml
+          cat >> android/app/build.gradle.kts <<'EOF'
+
+          dependencies {
+              coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+          }
+          EOF
       - name: Install dependencies
         working-directory: app_source
         run: flutter pub get
@@ -71,12 +81,12 @@ jobs:
       - name: Prepare artifacts
         run: |
           mkdir release
-          cp app_source/build/app/outputs/flutter-apk/app-release.apk release/Nexora-0.7.1.apk
-          sha256sum release/Nexora-0.7.1.apk > release/SHA256SUMS.txt
+          cp app_source/build/app/outputs/flutter-apk/app-release.apk release/Nexora-0.8.0.apk
+          sha256sum release/Nexora-0.8.0.apk > release/SHA256SUMS.txt
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Nexora-Android-0.7.1
+          name: Nexora-Android-0.8.0
           path: release/
           if-no-files-found: error
           compression-level: 0
