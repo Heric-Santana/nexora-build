@@ -304,8 +304,17 @@ class _SettingsPageState extends State<SettingsPage> {
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
       children: [
         const Text(
-          'Configurações',
-          style: TextStyle(fontSize: 29, fontWeight: FontWeight.w900),
+          'Seu espaço',
+          style: TextStyle(
+            fontSize: 30,
+            fontWeight: FontWeight.w900,
+            letterSpacing: -.8,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Perfil, privacidade e preferências.',
+          style: TextStyle(color: NexoraColors.mutedText, fontSize: 13),
         ),
         const SizedBox(height: 22),
         Card(
@@ -395,10 +404,23 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
         const SizedBox(height: 18),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 4, 4, 8),
+          child: Text(
+            'PRIVACIDADE E SEGURANÇA',
+            style: TextStyle(
+              color: NexoraColors.mutedText,
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              letterSpacing: .8,
+            ),
+          ),
+        ),
         const ListTile(
-          leading: Icon(Icons.shield_outlined, color: NexoraColors.primary),
-          title: Text('Conta privada'),
-          subtitle: Text('Seu acesso foi aprovado no Nexora.'),
+          leading: Icon(Icons.verified_user_outlined,
+              color: NexoraColors.primary),
+          title: Text('Conta protegida'),
+          subtitle: Text('Login seguro por e-mail e controles de privacidade.'),
         ),
         SwitchListTile(
           secondary: const Icon(Icons.notifications_outlined),
@@ -431,13 +453,20 @@ class _SettingsPageState extends State<SettingsPage> {
         const ListTile(
           leading: Icon(Icons.info_outline),
           title: Text('Versão'),
-          subtitle: Text('Nexora 0.8.1'),
+          subtitle: Text('Nexora 0.9.0'),
         ),
         const Divider(height: 32),
-        const ListTile(
-          leading: Icon(Icons.privacy_tip_outlined),
-          title: Text('Privacidade e conta'),
-          subtitle: Text('Seus dados, seus controles.'),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 4, 4, 8),
+          child: Text(
+            'CONTA E SUPORTE',
+            style: TextStyle(
+              color: NexoraColors.mutedText,
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              letterSpacing: .8,
+            ),
+          ),
         ),
         ListTile(
           leading: const Icon(Icons.policy_outlined),
