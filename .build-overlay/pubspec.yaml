@@ -1,7 +1,7 @@
 name: nexora
 description: Aplicativo privado de mensagens em tempo real.
 publish_to: "none"
-version: 0.7.1+11
+version: 0.8.0+12
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -12,6 +12,7 @@ dependencies:
     sdk: flutter
   firebase_core: 4.15.0
   firebase_messaging: 16.7.0
+  flutter_local_notifications: 20.1.0
   supabase_flutter: 2.17.2
   file_picker: 10.3.3
   image_picker: 1.2.0
