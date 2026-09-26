@@ -71,12 +71,12 @@ jobs:
       - name: Prepare artifacts
         run: |
           mkdir release
-          cp app_source/build/app/outputs/flutter-apk/app-release.apk release/Nexora-0.7.0.apk
-          sha256sum release/Nexora-0.7.0.apk > release/SHA256SUMS.txt
+          cp app_source/build/app/outputs/flutter-apk/app-release.apk release/Nexora-0.7.1.apk
+          sha256sum release/Nexora-0.7.1.apk > release/SHA256SUMS.txt
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Nexora-Android-0.7.0
+          name: Nexora-Android-0.7.1
           path: release/
           if-no-files-found: error
           compression-level: 0
