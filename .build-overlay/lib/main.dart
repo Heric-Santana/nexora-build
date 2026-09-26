@@ -10,6 +10,7 @@ import 'services/notification_service.dart';
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp();
+  await handleRemoteNotification(message);
 }
 
 Future<void> main() async {
