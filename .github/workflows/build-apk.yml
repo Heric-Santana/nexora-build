@@ -1,4 +1,5 @@
 name: Build Nexora Android
+# Validation build for the 0.7.1 APK
 
 on:
   push:
