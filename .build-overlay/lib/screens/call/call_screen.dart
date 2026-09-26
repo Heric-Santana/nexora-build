@@ -269,15 +269,6 @@ class _CallScreenState extends State<CallScreen> {
                     ],
                   ),
                 ),
-              Positioned(
-                top: 12,
-                left: 14,
-                child: IconButton.filledTonal(
-                  tooltip: 'Minimizar',
-                  onPressed: () => Navigator.maybePop(context),
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                ),
-              ),
               if (local != null)
                 Positioned(
                   top: 18,
