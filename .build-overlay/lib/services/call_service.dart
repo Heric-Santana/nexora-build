@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/call.dart';
+import 'notification_service.dart';
 
 class CallService {
   CallService({SupabaseClient? client})
@@ -31,7 +34,9 @@ class CallService {
         })
         .select()
         .single();
-    return NexoraCall.fromMap(row);
+    final call = NexoraCall.fromMap(row);
+    unawaited(_notifyCall(call.id, 'ring'));
+    return call;
   }
 
   Stream<List<NexoraCall>> watchIncomingCalls() {
@@ -67,19 +72,38 @@ class CallService {
         : '@$username';
   }
 
-  Future<void> answer(String callId) => _client
-      .from('calls')
-      .update({'status': 'active', 'answered_at': DateTime.now().toUtc().toIso8601String()})
-      .eq('id', callId);
+  Future<void> answer(String callId) async {
+    await NotificationService.instance.cancelCallNotification(callId);
+    await _client
+        .from('calls')
+        .update({'status': 'active', 'answered_at': DateTime.now().toUtc().toIso8601String()})
+        .eq('id', callId);
+    unawaited(_notifyCall(callId, 'ended'));
+  }
 
   Future<void> decline(String callId) => _finish(callId, 'declined');
 
   Future<void> end(String callId) => _finish(callId, 'ended');
 
-  Future<void> _finish(String callId, String status) => _client
-      .from('calls')
-      .update({'status': status, 'ended_at': DateTime.now().toUtc().toIso8601String()})
-      .eq('id', callId);
+  Future<void> _finish(String callId, String status) async {
+    await NotificationService.instance.cancelCallNotification(callId);
+    await _client
+        .from('calls')
+        .update({'status': status, 'ended_at': DateTime.now().toUtc().toIso8601String()})
+        .eq('id', callId);
+    unawaited(_notifyCall(callId, 'ended'));
+  }
+
+  Future<void> _notifyCall(String callId, String event) async {
+    try {
+      await _client.functions.invoke(
+        'send-call-notification',
+        body: {'call_id': callId, 'event': event},
+      );
+    } catch (_) {
+      // O estado da chamada continua sendo sincronizado pelo banco em tempo real.
+    }
+  }
 
   Future<({String url, String token})> createRoomToken(String callId) async {
     final response = await _client.functions.invoke(
