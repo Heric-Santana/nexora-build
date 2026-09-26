@@ -313,34 +313,51 @@ class _SettingsPageState extends State<SettingsPage> {
             padding: const EdgeInsets.all(18),
             child: Row(
               children: [
-                Stack(
-                  alignment: Alignment.bottomRight,
-                  children: [
-                    ProfileAvatar(
-                      name: _profile.displayName,
-                      avatarUrl: _profile.avatarUrl,
-                      radius: 31,
-                    ),
-                    Material(
-                      color: NexoraColors.primary,
-                      shape: const CircleBorder(),
-                      child: IconButton(
-                        tooltip: 'Alterar foto de perfil',
-                        onPressed: _updatingAvatar ? null : _changeAvatar,
-                        iconSize: 17,
-                        constraints:
-                            const BoxConstraints.tightFor(width: 32, height: 32),
-                        icon: _updatingAvatar
-                            ? const SizedBox.square(
-                                dimension: 15,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.camera_alt_outlined,
-                                color: Colors.black),
+                SizedBox.square(
+                  dimension: 70,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Center(
+                        child: ProfileAvatar(
+                          name: _profile.displayName,
+                          avatarUrl: _profile.avatarUrl,
+                          radius: 31,
+                        ),
                       ),
-                    ),
-                  ],
+                      Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: Material(
+                          color: NexoraColors.primary,
+                          shape: const CircleBorder(),
+                          elevation: 2,
+                          child: IconButton(
+                            tooltip: 'Alterar foto de perfil',
+                            onPressed: _updatingAvatar ? null : _changeAvatar,
+                            iconSize: 17,
+                            padding: EdgeInsets.zero,
+                            alignment: Alignment.center,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 32,
+                              height: 32,
+                            ),
+                            icon: _updatingAvatar
+                                ? const SizedBox.square(
+                                    dimension: 15,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.camera_alt_outlined,
+                                    color: Colors.black,
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -411,7 +428,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const ListTile(
           leading: Icon(Icons.info_outline),
           title: Text('Versão'),
-          subtitle: Text('Nexora 0.7.0'),
+          subtitle: Text('Nexora 0.7.1'),
         ),
         const Divider(height: 32),
         const ListTile(
