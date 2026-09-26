@@ -344,7 +344,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(titleSpacing: 0, title: Row(children: [
+    appBar: AppBar(toolbarHeight: 66, titleSpacing: 4, title: Row(children: [
       ProfileAvatar(name: widget.title, avatarUrl: widget.avatarUrl, radius: 19),
       const SizedBox(width: 10),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -387,7 +387,15 @@ class _ChatScreenState extends State<ChatScreen> {
           });
         _afterRender();
         if (messages.isEmpty) return const _EmptyChat();
-        return ListView.builder(
+        return Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [NexoraColors.background, Color(0xFF0B110E)],
+            ),
+          ),
+          child: ListView.builder(
           controller: _scroll,
           reverse: false,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -397,14 +405,14 @@ class _ChatScreenState extends State<ChatScreen> {
           final message = messages[index];
           final mine = message.senderId == _userId;
           return GestureDetector(onLongPress: () => _actions(message, mine), child: _MessageBubble(message: message, mine: mine, service: _service));
-        });
+        }));
       })),
-      if (_reply != null) Container(color: NexoraColors.surfaceHigh, padding: const EdgeInsets.symmetric(horizontal: 14), child: Row(children: [
+      if (_reply != null) Container(margin: const EdgeInsets.fromLTRB(10, 6, 10, 0), padding: const EdgeInsets.symmetric(horizontal: 14), decoration: BoxDecoration(color: NexoraColors.surfaceHigh, borderRadius: BorderRadius.circular(16), border: Border.all(color: NexoraColors.outline)), child: Row(children: [
         const Icon(Icons.reply, size: 18, color: NexoraColors.primary), const SizedBox(width: 8),
         Expanded(child: Text(_reply!.body ?? 'Arquivo', maxLines: 1, overflow: TextOverflow.ellipsis)),
         IconButton(onPressed: () => setState(() => _reply = null), icon: const Icon(Icons.close, size: 18)),
       ])),
-      SafeArea(top: false, child: Container(padding: const EdgeInsets.fromLTRB(8, 8, 8, 10), decoration: const BoxDecoration(color: NexoraColors.surface, border: Border(top: BorderSide(color: NexoraColors.outline))), child: _recording
+      SafeArea(top: false, child: Container(padding: const EdgeInsets.fromLTRB(8, 8, 8, 10), decoration: const BoxDecoration(color: NexoraColors.background, border: Border(top: BorderSide(color: NexoraColors.outline))), child: _recording
           ? Row(children: [
               IconButton(onPressed: _cancelRecording, color: NexoraColors.danger, icon: const Icon(Icons.delete_outline)),
               const Icon(Icons.fiber_manual_record, size: 15, color: NexoraColors.danger),
@@ -430,7 +438,40 @@ class _ChatScreenState extends State<ChatScreen> {
 class _EmptyChat extends StatelessWidget {
   const _EmptyChat();
   @override
-  Widget build(BuildContext context) => const Center(child: Padding(padding: EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.lock_outline, size: 42, color: NexoraColors.primary), SizedBox(height: 12), Text('Esta é uma conversa privada.\nEnvie a primeira mensagem.', textAlign: TextAlign.center, style: TextStyle(color: NexoraColors.mutedText))])));
+  Widget build(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(30),
+          child: Container(
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              color: NexoraColors.surface,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: NexoraColors.outline),
+            ),
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.lock_rounded,
+                  size: 34,
+                  color: NexoraColors.primary,
+                ),
+                SizedBox(height: 12),
+                Text(
+                  'Conversa privada',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                ),
+                SizedBox(height: 6),
+                Text(
+                  'Envie uma mensagem para começar.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: NexoraColors.mutedText),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
 }
 
 class _MessageBubble extends StatelessWidget {
@@ -448,10 +489,10 @@ class _MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = mine ? const Color(0xFF087F46) : NexoraColors.surfaceHigh;
+    final color = mine ? const Color(0xFF0C7545) : NexoraColors.surfaceHigh;
     final text = message.isDeleted ? 'Mensagem apagada' : message.body;
     return Align(alignment: mine ? Alignment.centerRight : Alignment.centerLeft, child: Container(
-      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .78), margin: const EdgeInsets.only(bottom: 7), padding: const EdgeInsets.fromLTRB(13, 9, 10, 7),
+      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .78), margin: EdgeInsets.only(bottom: 8, left: mine ? 42 : 0, right: mine ? 0 : 42), padding: const EdgeInsets.fromLTRB(14, 10, 11, 8),
       decoration: BoxDecoration(color: color, borderRadius: BorderRadius.only(topLeft: const Radius.circular(17), topRight: const Radius.circular(17), bottomLeft: Radius.circular(mine ? 17 : 4), bottomRight: Radius.circular(mine ? 4 : 17))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (message.replyToId != null) const Padding(padding: EdgeInsets.only(bottom: 5), child: Text('↩ Resposta', style: TextStyle(color: NexoraColors.primary, fontSize: 11))),
