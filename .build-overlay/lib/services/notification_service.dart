@@ -42,7 +42,7 @@ Future<void> initializeLocalNotifications() async {
   const settings = InitializationSettings(
     android: AndroidInitializationSettings('@mipmap/ic_launcher'),
   );
-  await _localNotifications.initialize(settings);
+  await _localNotifications.initialize(settings: settings);
   final android = _localNotifications.resolvePlatformSpecificImplementation<
       AndroidFlutterLocalNotificationsPlugin>();
   await android?.createNotificationChannel(_messagesChannel);
@@ -56,7 +56,7 @@ Future<void> handleRemoteNotification(RemoteMessage message) async {
   final callId = message.data['call_id'] ?? message.messageId ?? 'nexora-call';
 
   if (type == 'call_ended') {
-    await _localNotifications.cancel(_stableNotificationId(callId));
+    await _localNotifications.cancel(id: _stableNotificationId(callId));
     return;
   }
 
@@ -66,10 +66,10 @@ Future<void> handleRemoteNotification(RemoteMessage message) async {
         : 'Contato Nexora';
     final video = message.data['kind'] == 'video';
     await _localNotifications.show(
-      _stableNotificationId(callId),
-      caller,
-      video ? 'Videochamada recebida' : 'Chamada de voz recebida',
-      NotificationDetails(
+      id: _stableNotificationId(callId),
+      title: caller,
+      body: video ? 'Videochamada recebida' : 'Chamada de voz recebida',
+      notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _callsChannel.id,
           _callsChannel.name,
@@ -94,10 +94,12 @@ Future<void> handleRemoteNotification(RemoteMessage message) async {
 
   final notification = message.notification;
   await _localNotifications.show(
-    _stableNotificationId(message.messageId ?? DateTime.now().toIso8601String()),
-    notification?.title ?? 'Nexora',
-    notification?.body ?? 'Você recebeu uma nova mensagem',
-    NotificationDetails(
+    id: _stableNotificationId(
+      message.messageId ?? DateTime.now().toIso8601String(),
+    ),
+    title: notification?.title ?? 'Nexora',
+    body: notification?.body ?? 'Você recebeu uma nova mensagem',
+    notificationDetails: NotificationDetails(
       android: AndroidNotificationDetails(
         _messagesChannel.id,
         _messagesChannel.name,
@@ -187,7 +189,7 @@ class NotificationService {
 
   Future<void> cancelCallNotification(String callId) async {
     await initializeLocalNotifications();
-    await _localNotifications.cancel(_stableNotificationId(callId));
+    await _localNotifications.cancel(id: _stableNotificationId(callId));
   }
 
   Future<void> notifyConversation({required String conversationId}) async {
