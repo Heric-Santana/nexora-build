@@ -309,4 +309,81 @@ class ChatService {
     );
     return result.toString();
   }
+
+
+  Future<Map<String, dynamic>> getConversationDetails(
+    String conversationId,
+  ) async {
+    final conversation = await _client
+        .from('conversations')
+        .select('id, kind, title, avatar_url, created_by, created_at')
+        .eq('id', conversationId)
+        .single();
+
+    final memberRows = await _client
+        .from('conversation_members')
+        .select('user_id, role, joined_at')
+        .eq('conversation_id', conversationId);
+    final members = (memberRows as List<dynamic>)
+        .cast<Map<String, dynamic>>();
+    final memberIds =
+        members.map((row) => row['user_id'] as String).toList(growable: false);
+
+    final profileRows = memberIds.isEmpty
+        ? const <Map<String, dynamic>>[]
+        : (await _client
+                .from('profiles')
+                .select(
+                  'id, full_name, username, avatar_url, about, last_seen_at, show_last_seen',
+                )
+                .inFilter('id', memberIds) as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+    final profilesById = {
+      for (final profile in profileRows) profile['id'] as String: profile,
+    };
+    final detailedMembers = members.map((member) {
+      final profile = profilesById[member['user_id']] ??
+          <String, dynamic>{'id': member['user_id']};
+      return <String, dynamic>{...profile, ...member};
+    }).toList(growable: false);
+
+    String? contactId;
+    String? alias;
+    if (conversation['kind'] == 'direct') {
+      for (final member in detailedMembers) {
+        if (member['user_id'] != _userId) {
+          contactId = member['user_id'] as String;
+          break;
+        }
+      }
+      if (contactId != null) {
+        final contact = await _client
+            .from('contacts')
+            .select('alias')
+            .eq('owner_id', _userId)
+            .eq('contact_id', contactId)
+            .maybeSingle();
+        alias = contact?['alias'] as String?;
+      }
+    }
+
+    return {
+      'conversation': conversation,
+      'members': detailedMembers,
+      'contact_id': contactId,
+      'alias': alias,
+    };
+  }
+
+  Future<void> updateContactAlias({
+    required String contactId,
+    required String? alias,
+  }) async {
+    final cleaned = alias?.trim();
+    await _client.from('contacts').upsert({
+      'owner_id': _userId,
+      'contact_id': contactId,
+      'alias': cleaned == null || cleaned.isEmpty ? null : cleaned,
+    });
+  }
 }
