@@ -81,16 +81,101 @@ class ChatService {
   }
 
   Stream<List<ChatMessage>> watchMessages(String conversationId) {
-    return _client
-        .from('messages')
-        .stream(primaryKey: ['id'])
-        .eq('conversation_id', conversationId)
-        .order('created_at')
-        .map(
-          (rows) => rows
-              .map(ChatMessage.fromMap)
-              .toList(growable: false),
-        );
+    late final StreamController<List<ChatMessage>> controller;
+    RealtimeChannel? channel;
+    Timer? debounce;
+
+    Future<void> reload() async {
+      try {
+        final results = await Future.wait([
+          _client
+              .from('messages')
+              .select()
+              .eq('conversation_id', conversationId)
+              .order('created_at'),
+          _client
+              .from('conversation_members')
+              .select('user_id, last_read_at, last_delivered_at')
+              .eq('conversation_id', conversationId),
+        ]);
+        final members = (results[1] as List<dynamic>)
+            .cast<Map<String, dynamic>>()
+            .where((member) => member['user_id'] != _userId)
+            .toList(growable: false);
+        final messages = (results[0] as List<dynamic>)
+            .cast<Map<String, dynamic>>()
+            .map(ChatMessage.fromMap)
+            .map((message) {
+          if (message.senderId != _userId || members.isEmpty) return message;
+          final readByAll = members.every(
+            (member) => _isAtOrAfter(member['last_read_at'], message.createdAt),
+          );
+          final deliveredToAll = members.every(
+            (member) =>
+                _isAtOrAfter(member['last_delivered_at'], message.createdAt),
+          );
+          return message.copyWith(
+            deliveryStatus: readByAll
+                ? MessageDeliveryStatus.read
+                : deliveredToAll
+                    ? MessageDeliveryStatus.delivered
+                    : MessageDeliveryStatus.sent,
+          );
+        }).toList(growable: false);
+        if (!controller.isClosed) controller.add(messages);
+      } catch (error, stackTrace) {
+        if (!controller.isClosed) controller.addError(error, stackTrace);
+      }
+    }
+
+    void scheduleReload() {
+      debounce?.cancel();
+      debounce = Timer(const Duration(milliseconds: 160), reload);
+    }
+
+    controller = StreamController<List<ChatMessage>>(
+      onListen: () {
+        channel = _client
+            .channel('messages-$conversationId-${DateTime.now().microsecondsSinceEpoch}')
+            .onPostgresChanges(
+              event: PostgresChangeEvent.all,
+              schema: 'public',
+              table: 'messages',
+              filter: PostgresChangeFilter(
+                type: PostgresChangeFilterType.eq,
+                column: 'conversation_id',
+                value: conversationId,
+              ),
+              callback: (_) => scheduleReload(),
+            )
+            .onPostgresChanges(
+              event: PostgresChangeEvent.update,
+              schema: 'public',
+              table: 'conversation_members',
+              filter: PostgresChangeFilter(
+                type: PostgresChangeFilterType.eq,
+                column: 'conversation_id',
+                value: conversationId,
+              ),
+              callback: (_) => scheduleReload(),
+            )
+            .subscribe((status, error) {
+          if (status == RealtimeSubscribeStatus.subscribed) scheduleReload();
+        });
+        reload();
+      },
+      onCancel: () async {
+        debounce?.cancel();
+        final currentChannel = channel;
+        if (currentChannel != null) await _client.removeChannel(currentChannel);
+      },
+    );
+    return controller.stream;
+  }
+
+  bool _isAtOrAfter(dynamic rawValue, DateTime messageTime) {
+    if (rawValue is! String) return false;
+    return !DateTime.parse(rawValue).toUtc().isBefore(messageTime.toUtc());
   }
 
   Future<void> sendTextMessage({
@@ -256,6 +341,14 @@ class ChatService {
     await _client
         .from('conversation_members')
         .update({'last_read_at': DateTime.now().toUtc().toIso8601String()})
+        .eq('conversation_id', conversationId)
+        .eq('user_id', _userId);
+  }
+
+  Future<void> markConversationDelivered(String conversationId) async {
+    await _client
+        .from('conversation_members')
+        .update({'last_delivered_at': DateTime.now().toUtc().toIso8601String()})
         .eq('conversation_id', conversationId)
         .eq('user_id', _userId);
   }

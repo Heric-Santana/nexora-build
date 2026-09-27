@@ -31,9 +31,10 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final _service = ChatService();
   final _controller = TextEditingController();
+  final _searchController = TextEditingController();
   final _scroll = ScrollController();
   final _recorder = AudioRecorder();
-  late final Stream<List<ChatMessage>> _messages;
+  late Stream<List<ChatMessage>> _messages;
   RealtimeChannel? _typingChannel;
   Timer? _typingTimer;
   Timer? _recordTimer;
@@ -48,6 +49,8 @@ class _ChatScreenState extends State<ChatScreen> {
   late String _displayTitle;
   String? _displayAvatarUrl;
   bool _isGroup = false;
+  bool _searching = false;
+  String _searchQuery = '';
 
   String get _userId => Supabase.instance.client.auth.currentUser!.id;
 
@@ -58,7 +61,8 @@ class _ChatScreenState extends State<ChatScreen> {
     _displayAvatarUrl = widget.avatarUrl;
     unawaited(_refreshConversationDetails());
     _messages = _service.watchMessages(widget.conversationId);
-    _service.markConversationRead(widget.conversationId);
+    unawaited(_service.markConversationDelivered(widget.conversationId));
+    unawaited(_service.markConversationRead(widget.conversationId));
     _typingChannel = Supabase.instance.client
         .channel('typing:${widget.conversationId}')
         .onBroadcast(event: 'typing', callback: (payload) {
@@ -76,6 +80,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (channel != null) Supabase.instance.client.removeChannel(channel);
     _recorder.dispose();
     _controller.dispose();
+    _searchController.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -406,14 +411,42 @@ class _ChatScreenState extends State<ChatScreen> {
   void _afterRender() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _service.markConversationRead(widget.conversationId);
-      if (_scroll.hasClients) _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+      unawaited(_service.markConversationDelivered(widget.conversationId));
+      unawaited(_service.markConversationRead(widget.conversationId));
+      if (!_searching && _scroll.hasClients) {
+        _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+      }
+    });
+  }
+
+  void _closeSearch() {
+    _searchController.clear();
+    setState(() {
+      _searching = false;
+      _searchQuery = '';
+    });
+  }
+
+  void _reconnectMessages() {
+    setState(() {
+      _messages = _service.watchMessages(widget.conversationId);
     });
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(toolbarHeight: 66, titleSpacing: 4, title: InkWell(
+    appBar: AppBar(toolbarHeight: 66, titleSpacing: 4, title: _searching
+      ? TextField(
+          controller: _searchController,
+          autofocus: true,
+          textInputAction: TextInputAction.search,
+          decoration: const InputDecoration(
+            hintText: 'Pesquisar na conversa…',
+            border: InputBorder.none,
+          ),
+          onChanged: (value) => setState(() => _searchQuery = value.trim().toLowerCase()),
+        )
+      : InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: _openConversationInfo,
       child: Padding(
@@ -428,6 +461,10 @@ class _ChatScreenState extends State<ChatScreen> {
         ]),
       ),
     ), actions: [
+      if (_searching)
+        IconButton(tooltip: 'Fechar pesquisa', onPressed: _closeSearch, icon: const Icon(Icons.close))
+      else ...[
+      IconButton(tooltip: 'Pesquisar', onPressed: () => setState(() => _searching = true), icon: const Icon(Icons.search)),
       IconButton(tooltip: 'Ligação de voz', onPressed: () => _startCall(false), icon: const Icon(Icons.call_outlined)),
       IconButton(tooltip: 'Videochamada', onPressed: () => _startCall(true), icon: const Icon(Icons.videocam_outlined)),
       PopupMenuButton<String>(
@@ -451,18 +488,37 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
         ],
       ),
+      ],
     ]),
     body: Column(children: [
       Expanded(child: StreamBuilder<List<ChatMessage>>(stream: _messages, builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) return const Center(child: CircularProgressIndicator());
-        if (snapshot.hasError) return const Center(child: Text('Não foi possível carregar as mensagens.'));
-        final messages = List<ChatMessage>.of(
+        if (snapshot.hasError) {
+          return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.cloud_off_outlined, size: 36, color: NexoraColors.mutedText),
+            const SizedBox(height: 10),
+            const Text('Conexão interrompida.'),
+            const SizedBox(height: 8),
+            TextButton.icon(onPressed: _reconnectMessages, icon: const Icon(Icons.refresh), label: const Text('Reconectar')),
+          ]));
+        }
+        final allMessages = List<ChatMessage>.of(
           snapshot.data ?? const <ChatMessage>[],
         )..sort((first, second) {
             final byDate = first.createdAt.compareTo(second.createdAt);
             return byDate != 0 ? byDate : first.id.compareTo(second.id);
           });
+        final messages = _searchQuery.isEmpty
+            ? allMessages
+            : allMessages.where((message) {
+                final body = message.body?.toLowerCase() ?? '';
+                final attachment = message.attachmentName?.toLowerCase() ?? '';
+                return body.contains(_searchQuery) || attachment.contains(_searchQuery);
+              }).toList(growable: false);
         _afterRender();
+        if (messages.isEmpty && _searchQuery.isNotEmpty) {
+          return const Center(child: Text('Nenhuma mensagem encontrada.'));
+        }
         if (messages.isEmpty) return const _EmptyChat();
         return Container(
           decoration: const BoxDecoration(
@@ -590,7 +646,18 @@ class _MessageBubble extends StatelessWidget {
         Row(mainAxisSize: MainAxisSize.min, children: [
           if (message.editedAt != null) const Text('editada · ', style: TextStyle(color: NexoraColors.mutedText, fontSize: 9)),
           Text('${message.createdAt.hour.toString().padLeft(2, '0')}:${message.createdAt.minute.toString().padLeft(2, '0')}', style: TextStyle(color: mine ? const Color(0xCCFFFFFF) : NexoraColors.mutedText, fontSize: 10)),
-          if (mine) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.done_all, size: 14, color: Color(0xFF8DFFC2))),
+          if (mine) Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Icon(
+              message.deliveryStatus == MessageDeliveryStatus.sent
+                  ? Icons.done
+                  : Icons.done_all,
+              size: 14,
+              color: message.deliveryStatus == MessageDeliveryStatus.read
+                  ? const Color(0xFF8DFFC2)
+                  : const Color(0xB3FFFFFF),
+            ),
+          ),
         ]),
       ]),
     ));
