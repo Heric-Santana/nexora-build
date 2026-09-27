@@ -1,7 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/nexora_theme.dart';
+import '../../models/message.dart';
+import '../../models/profile.dart';
 import '../../services/chat_service.dart';
+import '../../widgets/message_attachments.dart';
 import '../../widgets/profile_avatar.dart';
 
 class ConversationInfoScreen extends StatefulWidget {
@@ -17,13 +24,13 @@ class ConversationInfoScreen extends StatefulWidget {
   final String? fallbackAvatarUrl;
 
   @override
-  State<ConversationInfoScreen> createState() =>
-      _ConversationInfoScreenState();
+  State<ConversationInfoScreen> createState() => _ConversationInfoScreenState();
 }
 
 class _ConversationInfoScreenState extends State<ConversationInfoScreen> {
   final _service = ChatService();
   late Future<Map<String, dynamic>> _details;
+  bool _busy = false;
 
   @override
   void initState() {
@@ -31,83 +38,209 @@ class _ConversationInfoScreenState extends State<ConversationInfoScreen> {
     _reload();
   }
 
-  void _reload() {
-    _details = _service.getConversationDetails(widget.conversationId);
-  }
+  void _reload() => _details = _service.getConversationDetails(widget.conversationId);
 
-  String _memberName(Map<String, dynamic> member) {
-    final name = (member['full_name'] as String?)?.trim();
+  String _name(Map<String, dynamic> member) {
+    final fullName = (member['full_name'] as String?)?.trim();
     final username = (member['username'] as String?)?.trim();
-    if (name != null && name.isNotEmpty) return name;
-    if (username != null && username.isNotEmpty) return '@$username';
+    if (fullName?.isNotEmpty == true) return fullName!;
+    if (username?.isNotEmpty == true) return '@$username';
     return 'Integrante';
   }
 
-  Future<void> _editAlias(
-    String contactId,
-    String originalName,
-    String? currentAlias,
-  ) async {
-    final controller = TextEditingController(text: currentAlias ?? '');
-    final alias = await showDialog<String>(
+  void _error(String message) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _execute(Future<void> Function() action, String error) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+      if (mounted) setState(_reload);
+    } catch (_) {
+      _error(error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _editAlias(String id, String original, String? alias) async {
+    final input = TextEditingController(text: alias ?? '');
+    final value = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Editar nome para mim'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Esse nome é privado e só aparece no seu Nexora. Deixe vazio para usar o nome original.',
-            ),
-            const SizedBox(height: 16),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Esse nome é privado e só aparece no seu Nexora.'),
+          const SizedBox(height: 14),
+          TextField(
+            controller: input,
+            autofocus: true,
+            maxLength: 80,
+            decoration: InputDecoration(labelText: 'Nome', hintText: original),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(context, input.text), child: const Text('Salvar')),
+        ],
+      ),
+    );
+    input.dispose();
+    if (value != null) {
+      await _execute(
+        () => _service.updateContactAlias(contactId: id, alias: value),
+        'Não foi possível atualizar o nome.',
+      );
+    }
+  }
+
+  Future<void> _editGroup(Map<String, dynamic> group) async {
+    final title = TextEditingController(text: group['title'] as String?);
+    final description = TextEditingController(text: group['description'] as String?);
+    final value = await showDialog<List<String>>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Editar grupo'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(
-              controller: controller,
-              autofocus: true,
+              controller: title,
               maxLength: 80,
-              textCapitalization: TextCapitalization.words,
-              decoration: InputDecoration(
-                labelText: 'Nome do contato',
-                hintText: originalName,
-              ),
-              onSubmitted: (value) => Navigator.pop(context, value),
+              decoration: const InputDecoration(labelText: 'Nome do grupo'),
             ),
-          ],
+            TextField(
+              controller: description,
+              maxLength: 500,
+              minLines: 3,
+              maxLines: 6,
+              decoration: const InputDecoration(labelText: 'Descrição'),
+            ),
+          ]),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
           FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
+            onPressed: () => Navigator.pop(context, [title.text, description.text]),
             child: const Text('Salvar'),
           ),
         ],
       ),
     );
-    controller.dispose();
-    if (alias == null) return;
-    try {
-      await _service.updateContactAlias(contactId: contactId, alias: alias);
-      if (!mounted) return;
-      setState(_reload);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Nome do contato atualizado.')),
+    title.dispose();
+    description.dispose();
+    if (value == null || value.first.trim().length < 3) return;
+    await _execute(
+      () => _service.updateGroupInfo(
+        conversationId: widget.conversationId,
+        title: value.first,
+        description: value.last,
+        avatarUrl: group['avatar_url'] as String?,
+      ),
+      'Não foi possível editar o grupo.',
+    );
+  }
+
+  Future<void> _groupPhoto(Map<String, dynamic> group) async {
+    final image = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 82,
+      maxWidth: 1280,
+    );
+    if (image == null) return;
+    await _execute(() async {
+      final url = await _service.uploadGroupAvatar(
+        conversationId: widget.conversationId,
+        bytes: await image.readAsBytes(),
+        mimeType: image.mimeType ?? 'image/jpeg',
       );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Não foi possível atualizar o nome.')),
+      await _service.updateGroupInfo(
+        conversationId: widget.conversationId,
+        title: group['title'] as String? ?? widget.fallbackTitle,
+        description: group['description'] as String? ?? '',
+        avatarUrl: url,
+      );
+    }, 'Não foi possível atualizar a foto.');
+  }
+
+  Future<void> _addMembers(List<Map<String, dynamic>> members) async {
+    final ids = await showModalBottomSheet<List<String>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _MemberPicker(
+        service: _service,
+        existing: members.map((e) => e['user_id'] as String).toSet(),
+      ),
+    );
+    if (ids == null || ids.isEmpty) return;
+    await _execute(
+      () async {
+        await _service.addGroupMembers(widget.conversationId, ids);
+      },
+      'Não foi possível adicionar os integrantes.',
+    );
+  }
+
+  Future<void> _manageMember(Map<String, dynamic> member, String myRole) async {
+    final role = member['role'] as String? ?? 'member';
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Wrap(children: [
+          ListTile(title: Text(_name(member)), subtitle: const Text('Gerenciar integrante')),
+          if (myRole == 'owner')
+            ListTile(
+              leading: const Icon(Icons.admin_panel_settings_outlined),
+              title: Text(role == 'admin' ? 'Remover administração' : 'Tornar administrador'),
+              onTap: () => Navigator.pop(context, 'admin'),
+            ),
+          if (myRole == 'owner' || (myRole == 'admin' && role == 'member'))
+            ListTile(
+              leading: const Icon(Icons.person_remove_outlined, color: NexoraColors.danger),
+              title: const Text('Remover do grupo'),
+              onTap: () => Navigator.pop(context, 'remove'),
+            ),
+        ]),
+      ),
+    );
+    if (action == 'admin') {
+      await _execute(
+        () => _service.setGroupMemberAdmin(
+          widget.conversationId,
+          member['user_id'] as String,
+          role != 'admin',
+        ),
+        'Não foi possível alterar a administração.',
+      );
+    } else if (action == 'remove') {
+      await _execute(
+        () => _service.removeGroupMember(widget.conversationId, member['user_id'] as String),
+        'Não foi possível remover o integrante.',
       );
     }
   }
 
-  String _formatDate(Object? value) {
-    final date = DateTime.tryParse(value?.toString() ?? '')?.toLocal();
-    if (date == null) return '';
-    return '${date.day.toString().padLeft(2, '0')}/'
-        '${date.month.toString().padLeft(2, '0')}/${date.year}';
+  Future<void> _leave() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sair do grupo?'),
+        content: const Text('Você deixará de receber mensagens e chamadas deste grupo.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sair')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _service.leaveGroup(widget.conversationId);
+      if (mounted) Navigator.pop(context, true);
+    } catch (_) {
+      _error('Não foi possível sair do grupo.');
+    }
   }
 
   @override
@@ -116,251 +249,291 @@ class _ConversationInfoScreenState extends State<ConversationInfoScreen> {
         body: FutureBuilder<Map<String, dynamic>>(
           future: _details,
           builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
+            if (!snapshot.hasData && !snapshot.hasError) {
               return const Center(child: CircularProgressIndicator());
             }
-            if (snapshot.hasError || !snapshot.hasData) {
+            if (snapshot.hasError) {
               return Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.error_outline, size: 40),
-                    const SizedBox(height: 12),
-                    const Text('Não foi possível carregar as informações.'),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: () => setState(_reload),
-                      child: const Text('Tentar novamente'),
-                    ),
-                  ],
+                child: FilledButton(
+                  onPressed: () => setState(_reload),
+                  child: const Text('Tentar novamente'),
                 ),
               );
             }
-
-            final data = snapshot.data!;
-            final conversation =
-                data['conversation'] as Map<String, dynamic>;
-            final members = (data['members'] as List<dynamic>)
-                .cast<Map<String, dynamic>>();
-            return conversation['kind'] == 'group'
-                ? _groupView(conversation, members)
-                : _directView(data, conversation, members);
+            final data = snapshot.requireData;
+            final group = data['conversation'] as Map<String, dynamic>;
+            final members = (data['members'] as List).cast<Map<String, dynamic>>();
+            return group['kind'] == 'group'
+                ? _group(data, group, members)
+                : _direct(data, members);
           },
         ),
       );
 
-  Widget _directView(
-    Map<String, dynamic> data,
-    Map<String, dynamic> conversation,
-    List<Map<String, dynamic>> members,
-  ) {
-    final contactId = data['contact_id'] as String?;
-    final member = members.cast<Map<String, dynamic>?>().firstWhere(
-          (item) => item?['user_id'] == contactId,
-          orElse: () => null,
-        );
-    final originalName = member == null ? widget.fallbackTitle : _memberName(member);
+  Widget _direct(Map<String, dynamic> data, List<Map<String, dynamic>> members) {
+    final id = data['contact_id'] as String?;
+    Map<String, dynamic>? contact;
+    for (final member in members) {
+      if (member['user_id'] == id) contact = member;
+    }
+    final original = contact == null ? widget.fallbackTitle : _name(contact);
     final alias = (data['alias'] as String?)?.trim();
-    final displayName = alias != null && alias.isNotEmpty ? alias : originalName;
-    final avatarUrl = member?['avatar_url'] as String? ?? widget.fallbackAvatarUrl;
-    final username = (member?['username'] as String?)?.trim();
-    final about = (member?['about'] as String?)?.trim();
-    final showLastSeen = member?['show_last_seen'] == true;
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 28, 20, 32),
-      children: [
-        Center(
-          child: ProfileAvatar(
-            name: displayName,
-            avatarUrl: avatarUrl,
-            radius: 52,
-          ),
+    final display = alias?.isNotEmpty == true ? alias! : original;
+    final username = contact?['username'] as String?;
+    final about = contact?['about'] as String?;
+    return ListView(padding: const EdgeInsets.all(24), children: [
+      Center(
+        child: ProfileAvatar(
+          name: display,
+          avatarUrl: contact?['avatar_url'] as String? ?? widget.fallbackAvatarUrl,
+          radius: 54,
         ),
-        const SizedBox(height: 16),
-        Text(
-          displayName,
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
+      ),
+      const SizedBox(height: 16),
+      Text(display, textAlign: TextAlign.center, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+      if (alias?.isNotEmpty == true && alias != original)
+        Text(original, textAlign: TextAlign.center, style: const TextStyle(color: NexoraColors.mutedText)),
+      if (username?.isNotEmpty == true)
+        Text('@$username', textAlign: TextAlign.center, style: const TextStyle(color: NexoraColors.primary)),
+      const SizedBox(height: 22),
+      FilledButton.icon(
+        onPressed: id == null ? null : () => _editAlias(id, original, alias),
+        icon: const Icon(Icons.edit_outlined),
+        label: const Text('Editar nome para mim'),
+      ),
+      if (about?.isNotEmpty == true)
+        Padding(
+          padding: const EdgeInsets.only(top: 18),
+          child: Card(child: ListTile(leading: const Icon(Icons.info_outline), title: const Text('Sobre'), subtitle: Text(about!))),
         ),
-        if (alias != null && alias.isNotEmpty && alias != originalName)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              originalName,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: NexoraColors.mutedText),
-            ),
-          ),
-        if (username != null && username.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 5),
-            child: Text(
-              '@$username',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: NexoraColors.primary),
-            ),
-          ),
-        const SizedBox(height: 24),
-        FilledButton.icon(
-          onPressed: contactId == null
-              ? null
-              : () => _editAlias(contactId, originalName, alias),
-          icon: const Icon(Icons.edit_outlined),
-          label: const Text('Editar nome para mim'),
-        ),
-        const SizedBox(height: 20),
-        if (about != null && about.isNotEmpty)
-          _InfoCard(
-            icon: Icons.info_outline,
-            title: 'Sobre',
-            value: about,
-          ),
-        if (showLastSeen && member?['last_seen_at'] != null)
-          _InfoCard(
-            icon: Icons.schedule,
-            title: 'Visto por último',
-            value: _formatDate(member?['last_seen_at']),
-          ),
-        const _PrivacyNote(),
-      ],
-    );
+    ]);
   }
 
-  Widget _groupView(
-    Map<String, dynamic> conversation,
+  Widget _group(
+    Map<String, dynamic> data,
+    Map<String, dynamic> group,
     List<Map<String, dynamic>> members,
   ) {
-    final title = (conversation['title'] as String?)?.trim();
-    final displayTitle = title == null || title.isEmpty ? widget.fallbackTitle : title;
-    final avatarUrl = conversation['avatar_url'] as String? ?? widget.fallbackAvatarUrl;
-    final sorted = List<Map<String, dynamic>>.of(members)
-      ..sort((a, b) {
-        final aRole = a['role'] == 'owner' ? 0 : a['role'] == 'admin' ? 1 : 2;
-        final bRole = b['role'] == 'owner' ? 0 : b['role'] == 'admin' ? 1 : 2;
-        if (aRole != bRole) return aRole.compareTo(bRole);
-        return _memberName(a).compareTo(_memberName(b));
-      });
-
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 32),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
-          child: Column(
-            children: [
-              ProfileAvatar(name: displayTitle, avatarUrl: avatarUrl, radius: 52),
-              const SizedBox(height: 16),
-              Text(
-                displayTitle,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                '${members.length} ${members.length == 1 ? 'integrante' : 'integrantes'} · criado em ${_formatDate(conversation['created_at'])}',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: NexoraColors.mutedText),
-              ),
-            ],
-          ),
-        ),
-        const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 22, 20, 10),
-          child: Text(
-            'INTEGRANTES',
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: NexoraColors.primary,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.1,
-                ),
-          ),
-        ),
-        ...sorted.map((member) {
-          final role = member['role'] as String?;
-          final username = (member['username'] as String?)?.trim();
-          return ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-            leading: ProfileAvatar(
-              name: _memberName(member),
-              avatarUrl: member['avatar_url'] as String?,
-              radius: 23,
-            ),
-            title: Text(
-              _memberName(member),
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            subtitle: username == null || username.isEmpty ? null : Text('@$username'),
-            trailing: role == 'owner' || role == 'admin'
-                ? Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: NexoraColors.primary.withValues(alpha: .12),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      role == 'owner' ? 'Criador' : 'Admin',
-                      style: const TextStyle(
-                        color: NexoraColors.primary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
+    final myId = data['current_user_id'] as String;
+    final me = members.firstWhere(
+      (e) => e['user_id'] == myId,
+      orElse: () => <String, dynamic>{},
+    );
+    final myRole = me['role'] as String? ?? 'member';
+    final admin = myRole == 'owner' || myRole == 'admin';
+    final title = group['title'] as String? ?? widget.fallbackTitle;
+    final avatar = group['avatar_url'] as String? ?? widget.fallbackAvatarUrl;
+    return DefaultTabController(
+      length: 2,
+      child: Column(children: [
+        const TabBar(tabs: [
+          Tab(icon: Icon(Icons.groups_outlined), text: 'Grupo'),
+          Tab(icon: Icon(Icons.perm_media_outlined), text: 'Mídia'),
+        ]),
+        Expanded(
+          child: TabBarView(children: [
+            ListView(padding: const EdgeInsets.only(bottom: 30), children: [
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(children: [
+                  Stack(children: [
+                    ProfileAvatar(name: title, avatarUrl: avatar, radius: 54),
+                    if (admin)
+                      Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: IconButton.filled(
+                          tooltip: 'Alterar foto do grupo',
+                          onPressed: _busy ? null : () => _groupPhoto(group),
+                          icon: const Icon(Icons.camera_alt_rounded),
+                        ),
                       ),
-                    ),
-                  )
-                : null,
-          );
-        }),
-      ],
+                  ]),
+                  const SizedBox(height: 14),
+                  Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                  Text('${members.length} integrantes', style: const TextStyle(color: NexoraColors.mutedText)),
+                  if ((group['description'] as String?)?.isNotEmpty == true) ...[
+                    const SizedBox(height: 14),
+                    Text(group['description'] as String, textAlign: TextAlign.center),
+                  ],
+                  if (admin) ...[
+                    const SizedBox(height: 18),
+                    Wrap(spacing: 10, children: [
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : () => _editGroup(group),
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('Editar'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: _busy ? null : () => _addMembers(members),
+                        icon: const Icon(Icons.person_add_alt_1_rounded),
+                        label: const Text('Adicionar'),
+                      ),
+                    ]),
+                  ],
+                ]),
+              ),
+              const Divider(),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 14, 20, 8),
+                child: Text('INTEGRANTES', style: TextStyle(color: NexoraColors.primary, fontWeight: FontWeight.w800)),
+              ),
+              ...members.map((member) {
+                final role = member['role'] as String? ?? 'member';
+                final mine = member['user_id'] == myId;
+                final manageable = !mine && role != 'owner' &&
+                    (myRole == 'owner' || (myRole == 'admin' && role == 'member'));
+                return ListTile(
+                  onTap: manageable ? () => _manageMember(member, myRole) : null,
+                  leading: ProfileAvatar(name: _name(member), avatarUrl: member['avatar_url'] as String?, radius: 23),
+                  title: Text('${_name(member)}${mine ? ' (você)' : ''}'),
+                  subtitle: member['username'] == null ? null : Text('@${member['username']}'),
+                  trailing: role == 'owner' || role == 'admin'
+                      ? Chip(label: Text(role == 'owner' ? 'Criador' : 'Admin'))
+                      : manageable ? const Icon(Icons.more_vert) : null,
+                );
+              }),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(foregroundColor: NexoraColors.danger),
+                  onPressed: _leave,
+                  icon: const Icon(Icons.logout_rounded),
+                  label: const Text('Sair do grupo'),
+                ),
+              ),
+            ]),
+            _MediaTab(conversationId: widget.conversationId, service: _service),
+          ]),
+        ),
+      ]),
     );
   }
 }
 
-class _InfoCard extends StatelessWidget {
-  const _InfoCard({required this.icon, required this.title, required this.value});
-  final IconData icon;
-  final String title;
-  final String value;
+class _MemberPicker extends StatefulWidget {
+  const _MemberPicker({required this.service, required this.existing});
+  final ChatService service;
+  final Set<String> existing;
 
   @override
-  Widget build(BuildContext context) => Card(
-        margin: const EdgeInsets.only(bottom: 10),
-        child: ListTile(
-          leading: Icon(icon, color: NexoraColors.primary),
-          title: Text(title),
-          subtitle: Text(value),
-        ),
+  State<_MemberPicker> createState() => _MemberPickerState();
+}
+
+class _MemberPickerState extends State<_MemberPicker> {
+  final _search = TextEditingController();
+  final _selected = <String>{};
+  Timer? _timer;
+  late Future<List<UserProfile>> _people = widget.service.getContacts();
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _find(String value) {
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) setState(() => _people = value.trim().isEmpty ? widget.service.getContacts() : widget.service.searchPeople(value));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: MediaQuery.sizeOf(context).height * .82,
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: TextField(
+              controller: _search,
+              autofocus: true,
+              onChanged: _find,
+              decoration: const InputDecoration(hintText: 'Adicionar integrantes', prefixIcon: Icon(Icons.search)),
+            ),
+          ),
+          Expanded(
+            child: FutureBuilder<List<UserProfile>>(
+              future: _people,
+              builder: (context, snapshot) {
+                if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+                final people = snapshot.requireData.where((e) => !widget.existing.contains(e.id)).toList();
+                if (people.isEmpty) return const Center(child: Text('Nenhuma pessoa disponível.'));
+                return ListView(
+                  children: people.map((person) => CheckboxListTile(
+                    value: _selected.contains(person.id),
+                    onChanged: (_) => setState(() {
+                      if (!_selected.add(person.id)) _selected.remove(person.id);
+                    }),
+                    secondary: ProfileAvatar(name: person.displayName, avatarUrl: person.avatarUrl, radius: 21),
+                    title: Text(person.displayName),
+                    subtitle: person.username == null ? null : Text('@${person.username}'),
+                  )).toList(),
+                );
+              },
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: FilledButton(
+                onPressed: _selected.isEmpty ? null : () => Navigator.pop(context, _selected.toList()),
+                child: Text('Adicionar (${_selected.length})'),
+              ),
+            ),
+          ),
+        ]),
       );
 }
 
-class _PrivacyNote extends StatelessWidget {
-  const _PrivacyNote();
+class _MediaTab extends StatelessWidget {
+  const _MediaTab({required this.conversationId, required this.service});
+  final String conversationId;
+  final ChatService service;
 
   @override
-  Widget build(BuildContext context) => Container(
-        margin: const EdgeInsets.only(top: 16),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: NexoraColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: NexoraColors.outline),
-        ),
-        child: const Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.lock_outline, size: 19, color: NexoraColors.primary),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'O nome personalizado fica visível somente para você.',
-                style: TextStyle(color: NexoraColors.mutedText),
-              ),
-            ),
-          ],
-        ),
+  Widget build(BuildContext context) => FutureBuilder<List<ChatMessage>>(
+        future: service.getConversationMedia(conversationId),
+        builder: (context, snapshot) {
+          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+          final items = snapshot.requireData;
+          if (items.isEmpty) return const Center(child: Text('Nenhuma mídia enviada neste grupo.'));
+          return ListView.builder(
+            padding: const EdgeInsets.all(14),
+            itemCount: items.length,
+            itemBuilder: (context, index) {
+              final message = items[index];
+              if (message.type == 'image') {
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  clipBehavior: Clip.antiAlias,
+                  child: ImageMessageAttachment(message: message, service: service),
+                );
+              }
+              if (message.type == 'audio') {
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: AudioMessageAttachment(message: message, service: service),
+                  ),
+                );
+              }
+              return Card(
+                child: ListTile(
+                  leading: const Icon(Icons.insert_drive_file_outlined),
+                  title: Text(message.attachmentName ?? 'Arquivo'),
+                  trailing: const Icon(Icons.open_in_new),
+                  onTap: () async {
+                    final url = await service.createAttachmentUrl(message.attachmentPath!);
+                    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                  },
+                ),
+              );
+            },
+          );
+        },
       );
 }
