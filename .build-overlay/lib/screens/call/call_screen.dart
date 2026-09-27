@@ -108,6 +108,19 @@ class _CallScreenState extends State<CallScreen> {
     return null;
   }
 
+  List<VideoTrack> _remoteVideoTracks() {
+    final room = _room;
+    if (room == null) return const <VideoTrack>[];
+    final tracks = <VideoTrack>[];
+    for (final participant in room.remoteParticipants.values) {
+      for (final publication in participant.videoTrackPublications) {
+        final track = publication.track;
+        if (track is VideoTrack) tracks.add(track);
+      }
+    }
+    return tracks;
+  }
+
   Future<void> _toggleMicrophone() async {
     final value = !_microphone;
     await _room?.localParticipant?.setMicrophoneEnabled(value);
@@ -127,7 +140,7 @@ class _CallScreenState extends State<CallScreen> {
   Future<void> _hangUp() async {
     if (_closing) return;
     _closing = true;
-    await _service.end(widget.call.id);
+    await _service.end(widget.call);
     await _disconnectRoom();
     if (mounted) {
       Navigator.pop(context);
@@ -152,7 +165,8 @@ class _CallScreenState extends State<CallScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final remote = _videoTrack(local: false);
+    final remotes = _remoteVideoTracks();
+    final remote = remotes.isEmpty ? null : remotes.first;
     final local = _videoTrack(local: true);
     final status = _error ??
         (_connecting ? 'Conectando…' : 'Chamada protegida pela Nexora');
@@ -167,8 +181,22 @@ class _CallScreenState extends State<CallScreen> {
           child: Stack(
             children: [
               Positioned.fill(
-                child: remote != null
-                    ? VideoTrackRenderer(remote, fit: VideoViewFit.cover)
+                child: remotes.isNotEmpty
+                    ? widget.call.isGroup
+                        ? GridView.builder(
+                            padding: EdgeInsets.zero,
+                            physics: const NeverScrollableScrollPhysics(),
+                            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: remotes.length <= 1 ? 1 : 2,
+                              childAspectRatio: 9 / 16,
+                            ),
+                            itemCount: remotes.length,
+                            itemBuilder: (_, index) => VideoTrackRenderer(
+                              remotes[index],
+                              fit: VideoViewFit.cover,
+                            ),
+                          )
+                        : VideoTrackRenderer(remote!, fit: VideoViewFit.cover)
                     : const DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: RadialGradient(
@@ -184,7 +212,7 @@ class _CallScreenState extends State<CallScreen> {
                         ),
                       ),
               ),
-              if (remote == null)
+              if (remotes.isEmpty)
                 Positioned.fill(
                   child: Column(
                     children: [
@@ -255,7 +283,9 @@ class _CallScreenState extends State<CallScreen> {
                                 ),
                               ),
                             Text(
-                              status,
+                              widget.call.isGroup && !_connecting && _error == null
+                                  ? '${_room?.remoteParticipants.length ?? 0} participante(s) conectado(s)'
+                                  : status,
                               style: const TextStyle(
                                 color: NexoraColors.mutedText,
                                 fontSize: 12,
