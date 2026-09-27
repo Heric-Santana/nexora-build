@@ -16,6 +16,7 @@ import '../../services/call_service.dart';
 import '../../widgets/message_attachments.dart';
 import '../../widgets/profile_avatar.dart';
 import '../call/call_screen.dart';
+import 'conversation_info_screen.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.conversationId, required this.title, this.avatarUrl});
@@ -44,12 +45,16 @@ class _ChatScreenState extends State<ChatScreen> {
   Duration _recordDuration = Duration.zero;
   double _recordLevel = 0;
   String? _recordPath;
+  late String _displayTitle;
+  String? _displayAvatarUrl;
 
   String get _userId => Supabase.instance.client.auth.currentUser!.id;
 
   @override
   void initState() {
     super.initState();
+    _displayTitle = widget.title;
+    _displayAvatarUrl = widget.avatarUrl;
     _messages = _service.watchMessages(widget.conversationId);
     _service.markConversationRead(widget.conversationId);
     _typingChannel = Supabase.instance.client
@@ -262,7 +267,7 @@ class _ChatScreenState extends State<ChatScreen> {
       );
       if (!mounted) return;
       await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => CallScreen(call: call, title: widget.title),
+        builder: (_) => CallScreen(call: call, title: _displayTitle),
       ));
     } catch (_) {
       if (mounted) _error('Não foi possível iniciar a chamada.');
@@ -334,6 +339,59 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _openConversationInfo() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ConversationInfoScreen(
+          conversationId: widget.conversationId,
+          fallbackTitle: _displayTitle,
+          fallbackAvatarUrl: _displayAvatarUrl,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    try {
+      final data = await _service.getConversationDetails(widget.conversationId);
+      if (!mounted) return;
+      final conversation = data['conversation'] as Map<String, dynamic>;
+      final members = (data['members'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
+      String title;
+      String? avatarUrl;
+      if (conversation['kind'] == 'group') {
+        title = (conversation['title'] as String?)?.trim() ?? '';
+        if (title.isEmpty) title = widget.title;
+        avatarUrl = conversation['avatar_url'] as String? ?? widget.avatarUrl;
+      } else {
+        final contactId = data['contact_id'] as String?;
+        Map<String, dynamic>? contact;
+        for (final member in members) {
+          if (member['user_id'] == contactId) {
+            contact = member;
+            break;
+          }
+        }
+        final alias = (data['alias'] as String?)?.trim();
+        final fullName = (contact?['full_name'] as String?)?.trim();
+        final username = (contact?['username'] as String?)?.trim();
+        title = alias != null && alias.isNotEmpty
+            ? alias
+            : fullName != null && fullName.isNotEmpty
+                ? fullName
+                : username != null && username.isNotEmpty
+                    ? '@$username'
+                    : widget.title;
+        avatarUrl = contact?['avatar_url'] as String? ?? widget.avatarUrl;
+      }
+      setState(() {
+        _displayTitle = title;
+        _displayAvatarUrl = avatarUrl;
+      });
+    } catch (_) {
+      // Mantém os dados já exibidos se a atualização falhar.
+    }
+  }
+
   void _afterRender() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -344,14 +402,21 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(toolbarHeight: 66, titleSpacing: 4, title: Row(children: [
-      ProfileAvatar(name: widget.title, avatarUrl: widget.avatarUrl, radius: 19),
-      const SizedBox(width: 10),
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-        Text(_otherTyping ? 'digitando…' : 'Conversa privada', style: TextStyle(color: _otherTyping ? NexoraColors.primary : NexoraColors.mutedText, fontSize: 11)),
-      ])),
-    ]), actions: [
+    appBar: AppBar(toolbarHeight: 66, titleSpacing: 4, title: InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: _openConversationInfo,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(children: [
+          ProfileAvatar(name: _displayTitle, avatarUrl: _displayAvatarUrl, radius: 19),
+          const SizedBox(width: 10),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            Text(_otherTyping ? 'digitando…' : 'Toque para ver informações', style: TextStyle(color: _otherTyping ? NexoraColors.primary : NexoraColors.mutedText, fontSize: 11)),
+          ])),
+        ]),
+      ),
+    ), actions: [
       IconButton(tooltip: 'Ligação de voz', onPressed: () => _startCall(false), icon: const Icon(Icons.call_outlined)),
       IconButton(tooltip: 'Videochamada', onPressed: () => _startCall(true), icon: const Icon(Icons.videocam_outlined)),
       PopupMenuButton<String>(
