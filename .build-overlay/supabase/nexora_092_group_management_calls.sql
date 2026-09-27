@@ -496,6 +496,15 @@ revoke all on function public.start_conversation_call(uuid, text) from public;
 revoke all on function public.answer_conversation_call(uuid) from public;
 revoke all on function public.decline_conversation_call(uuid) from public;
 revoke all on function public.leave_conversation_call(uuid) from public;
+revoke all on function public.update_group_info(uuid, text, text, text) from anon;
+revoke all on function public.add_group_members(uuid, uuid[]) from anon;
+revoke all on function public.remove_group_member(uuid, uuid) from anon;
+revoke all on function public.set_group_member_admin(uuid, uuid, boolean) from anon;
+revoke all on function public.leave_group(uuid) from anon;
+revoke all on function public.start_conversation_call(uuid, text) from anon;
+revoke all on function public.answer_conversation_call(uuid) from anon;
+revoke all on function public.decline_conversation_call(uuid) from anon;
+revoke all on function public.leave_conversation_call(uuid) from anon;
 
 grant execute on function public.update_group_info(uuid, text, text, text) to authenticated;
 grant execute on function public.add_group_members(uuid, uuid[]) to authenticated;
