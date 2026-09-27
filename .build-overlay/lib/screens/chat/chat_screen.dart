@@ -47,6 +47,7 @@ class _ChatScreenState extends State<ChatScreen> {
   String? _recordPath;
   late String _displayTitle;
   String? _displayAvatarUrl;
+  bool _isGroup = false;
 
   String get _userId => Supabase.instance.client.auth.currentUser!.id;
 
@@ -55,6 +56,7 @@ class _ChatScreenState extends State<ChatScreen> {
     super.initState();
     _displayTitle = widget.title;
     _displayAvatarUrl = widget.avatarUrl;
+    unawaited(_refreshConversationDetails());
     _messages = _service.watchMessages(widget.conversationId);
     _service.markConversationRead(widget.conversationId);
     _typingChannel = Supabase.instance.client
@@ -340,7 +342,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _openConversationInfo() async {
-    await Navigator.of(context).push(
+    final leftGroup = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => ConversationInfoScreen(
           conversationId: widget.conversationId,
@@ -350,6 +352,14 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
     if (!mounted) return;
+    if (leftGroup == true) {
+      Navigator.pop(context);
+      return;
+    }
+    await _refreshConversationDetails();
+  }
+
+  Future<void> _refreshConversationDetails() async {
     try {
       final data = await _service.getConversationDetails(widget.conversationId);
       if (!mounted) return;
@@ -386,6 +396,7 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() {
         _displayTitle = title;
         _displayAvatarUrl = avatarUrl;
+        _isGroup = conversation['kind'] == 'group';
       });
     } catch (_) {
       // Mantém os dados já exibidos se a atualização falhar.
@@ -422,21 +433,22 @@ class _ChatScreenState extends State<ChatScreen> {
       PopupMenuButton<String>(
         tooltip: 'Segurança da conversa',
         onSelected: _conversationAction,
-        itemBuilder: (_) => const [
-          PopupMenuItem(
+        itemBuilder: (_) => [
+          const PopupMenuItem(
             value: 'report',
             child: ListTile(
               leading: Icon(Icons.flag_outlined),
               title: Text('Denunciar'),
             ),
           ),
-          PopupMenuItem(
-            value: 'block',
-            child: ListTile(
-              leading: Icon(Icons.block, color: NexoraColors.danger),
-              title: Text('Bloquear usuário'),
+          if (!_isGroup)
+            const PopupMenuItem(
+              value: 'block',
+              child: ListTile(
+                leading: Icon(Icons.block, color: NexoraColors.danger),
+                title: Text('Bloquear usuário'),
+              ),
             ),
-          ),
         ],
       ),
     ]),

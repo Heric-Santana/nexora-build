@@ -46,32 +46,34 @@ Deno.serve(async (req: Request) => {
   if (!supabaseUrl || !anonKey) return json({ error: "supabase_not_configured" }, 503);
   if (!livekitUrl || !apiKey || !apiSecret) return json({ error: "livekit_not_configured" }, 503);
 
-  let callId: string;
-  try {
-    const body = await req.json();
-    callId = String(body.call_id ?? "");
-  } catch {
-    return json({ error: "invalid_body" }, 400);
-  }
+  const body = await req.json().catch(() => ({}));
+  const callId = String(body.call_id ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(callId)) return json({ error: "invalid_call_id" }, 400);
 
-  const commonHeaders = { apikey: anonKey, Authorization: authorization };
-  const [userResponse, callResponse] = await Promise.all([
-    fetch(`${supabaseUrl}/auth/v1/user`, { headers: commonHeaders }),
-    fetch(`${supabaseUrl}/rest/v1/calls?id=eq.${encodeURIComponent(callId)}&select=id,caller_id,callee_id,status`, {
-      headers: commonHeaders,
-    }),
-  ]);
+  const headers = { apikey: anonKey, Authorization: authorization };
+  const userResponse = await fetch(`${supabaseUrl}/auth/v1/user`, { headers });
   if (!userResponse.ok) return json({ error: "unauthorized" }, 401);
-  if (!callResponse.ok) return json({ error: "call_lookup_failed" }, 502);
-
   const user = await userResponse.json();
-  const calls = await callResponse.json();
-  const call = calls[0];
-  if (!call || ![call.caller_id, call.callee_id].includes(user.id)) {
-    return json({ error: "call_not_found" }, 404);
-  }
+
+  const callResponse = await fetch(
+    `${supabaseUrl}/rest/v1/calls?id=eq.${encodeURIComponent(callId)}&select=id,caller_id,status`,
+    { headers },
+  );
+  if (!callResponse.ok) return json({ error: "call_lookup_failed" }, 502);
+  const call = (await callResponse.json())[0];
+  if (!call) return json({ error: "call_not_found" }, 404);
   if (!["ringing", "active"].includes(call.status)) return json({ error: "call_closed" }, 409);
+
+  if (call.caller_id !== user.id) {
+    const participantResponse = await fetch(
+      `${supabaseUrl}/rest/v1/call_participants?call_id=eq.${encodeURIComponent(callId)}&user_id=eq.${encodeURIComponent(user.id)}&select=user_id,status`,
+      { headers },
+    );
+    const participant = participantResponse.ok ? (await participantResponse.json())[0] : null;
+    if (!participant || !["ringing", "active"].includes(participant.status)) {
+      return json({ error: "call_not_found" }, 404);
+    }
+  }
 
   const now = Math.floor(Date.now() / 1000);
   const token = await signJwt({

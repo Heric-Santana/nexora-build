@@ -316,7 +316,9 @@ class ChatService {
   ) async {
     final conversation = await _client
         .from('conversations')
-        .select('id, kind, title, avatar_url, created_by, created_at')
+        .select(
+          'id, kind, title, description, avatar_url, created_by, created_at',
+        )
         .eq('id', conversationId)
         .single();
 
@@ -372,6 +374,7 @@ class ChatService {
       'members': detailedMembers,
       'contact_id': contactId,
       'alias': alias,
+      'current_user_id': _userId,
     };
   }
 
@@ -385,5 +388,89 @@ class ChatService {
       'contact_id': contactId,
       'alias': cleaned == null || cleaned.isEmpty ? null : cleaned,
     });
+  }
+
+  Future<void> updateGroupInfo({
+    required String conversationId,
+    required String title,
+    required String description,
+    required String? avatarUrl,
+  }) async {
+    await _client.rpc('update_group_info', params: {
+      'target_conversation_id': conversationId,
+      'group_title': title.trim(),
+      'group_description': description.trim(),
+      'group_avatar_url': avatarUrl ?? '',
+    });
+  }
+
+  Future<String> uploadGroupAvatar({
+    required String conversationId,
+    required Uint8List bytes,
+    required String mimeType,
+  }) async {
+    if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
+      throw ArgumentError('A foto deve ter no máximo 8 MB.');
+    }
+    final extension = mimeType.toLowerCase().contains('png') ? 'png' : 'jpg';
+    final path = '$_userId/groups/$conversationId.$extension';
+    await _client.storage.from('avatars').uploadBinary(
+      path,
+      bytes,
+      fileOptions: FileOptions(contentType: mimeType, upsert: true),
+    );
+    return _client.storage.from('avatars').getPublicUrl(path);
+  }
+
+  Future<int> addGroupMembers(
+    String conversationId,
+    List<String> userIds,
+  ) async {
+    if (userIds.isEmpty) return 0;
+    final result = await _client.rpc('add_group_members', params: {
+      'target_conversation_id': conversationId,
+      'target_user_ids': userIds,
+    });
+    return (result as num?)?.toInt() ?? 0;
+  }
+
+  Future<void> removeGroupMember(
+    String conversationId,
+    String userId,
+  ) =>
+      _client.rpc('remove_group_member', params: {
+        'target_conversation_id': conversationId,
+        'target_user_id': userId,
+      });
+
+  Future<void> setGroupMemberAdmin(
+    String conversationId,
+    String userId,
+    bool makeAdmin,
+  ) =>
+      _client.rpc('set_group_member_admin', params: {
+        'target_conversation_id': conversationId,
+        'target_user_id': userId,
+        'make_admin': makeAdmin,
+      });
+
+  Future<void> leaveGroup(String conversationId) =>
+      _client.rpc('leave_group', params: {
+        'target_conversation_id': conversationId,
+      });
+
+  Future<List<ChatMessage>> getConversationMedia(String conversationId) async {
+    final rows = await _client
+        .from('messages')
+        .select()
+        .eq('conversation_id', conversationId)
+        .not('attachment_path', 'is', null)
+        .isFilter('deleted_at', null)
+        .order('created_at', ascending: false)
+        .limit(250);
+    return (rows as List<dynamic>)
+        .cast<Map<String, dynamic>>()
+        .map(ChatMessage.fromMap)
+        .toList(growable: false);
   }
 }

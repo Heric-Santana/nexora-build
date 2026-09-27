@@ -18,6 +18,7 @@ class ContactsPage extends StatefulWidget {
 class _ContactsPageState extends State<ContactsPage> {
   final _chatService = ChatService();
   final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
   late Future<List<UserProfile>> _contacts;
   Timer? _debounce;
   String? _openingUserId;
@@ -32,6 +33,7 @@ class _ContactsPageState extends State<ContactsPage> {
   void dispose() {
     _debounce?.cancel();
     _searchController.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -109,17 +111,18 @@ class _ContactsPageState extends State<ContactsPage> {
                   ],
                 ),
               ),
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: const Color(0x1F2EEA82),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(
-                  Icons.people_alt_outlined,
-                  color: NexoraColors.primary,
-                ),
+              IconButton.filledTonal(
+                tooltip: 'Adicionar contato',
+                onPressed: () {
+                  _searchFocus.requestFocus();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Digite o nome ou @usuário para adicionar.'),
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.person_add_alt_1_rounded),
               ),
             ],
           ),
@@ -128,6 +131,7 @@ class _ContactsPageState extends State<ContactsPage> {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
           child: TextField(
             controller: _searchController,
+            focusNode: _searchFocus,
             onChanged: (value) {
               setState(() {});
               _search(value);
