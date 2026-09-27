@@ -493,13 +493,15 @@ class _ChatScreenState extends State<ChatScreen> {
     body: Column(children: [
       Expanded(child: StreamBuilder<List<ChatMessage>>(stream: _messages, builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) return const Center(child: CircularProgressIndicator());
-        if (snapshot.hasError) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.cloud_off_outlined, size: 36, color: NexoraColors.mutedText),
-          const SizedBox(height: 10),
-          const Text('Conexão interrompida.'),
-          const SizedBox(height: 8),
-          TextButton.icon(onPressed: _reconnectMessages, icon: const Icon(Icons.refresh), label: const Text('Reconectar')),
-        ]));
+        if (snapshot.hasError) {
+          return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.cloud_off_outlined, size: 36, color: NexoraColors.mutedText),
+            const SizedBox(height: 10),
+            const Text('Conexão interrompida.'),
+            const SizedBox(height: 8),
+            TextButton.icon(onPressed: _reconnectMessages, icon: const Icon(Icons.refresh), label: const Text('Reconectar')),
+          ]));
+        }
         final allMessages = List<ChatMessage>.of(
           snapshot.data ?? const <ChatMessage>[],
         )..sort((first, second) {
