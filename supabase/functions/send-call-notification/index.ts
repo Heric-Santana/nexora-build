@@ -8,30 +8,21 @@ type ServiceAccount = {
   token_uri?: string;
 };
 
-const jsonHeaders = { "Content-Type": "application/json" };
-
-function response(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: jsonHeaders });
-}
+const response = (body: unknown, status = 200) => new Response(
+  JSON.stringify(body),
+  { status, headers: { "Content-Type": "application/json" } },
+);
 
 function base64Url(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary)
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll("=", "");
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
-function encodeJson(value: unknown): string {
-  return base64Url(new TextEncoder().encode(JSON.stringify(value)));
-}
+const encodeJson = (value: unknown) => base64Url(new TextEncoder().encode(JSON.stringify(value)));
 
 function pemBytes(pem: string): Uint8Array {
-  const body = pem.replace(
-    /-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,
-    "",
-  );
+  const body = pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
   return Uint8Array.from(atob(body), (char) => char.charCodeAt(0));
 }
 
@@ -52,28 +43,21 @@ async function createAccessToken(account: ServiceAccount): Promise<string> {
     false,
     ["sign"],
   );
-  const signature = await crypto.subtle.sign(
-    "RSASSA-PKCS1-v1_5",
-    key,
-    new TextEncoder().encode(unsigned),
-  );
-  const assertion = `${unsigned}.${base64Url(new Uint8Array(signature))}`;
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned));
   const oauth = await fetch(tokenUri, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion,
+      assertion: `${unsigned}.${base64Url(new Uint8Array(signature))}`,
     }),
   });
   if (!oauth.ok) throw new Error(`oauth_${oauth.status}`);
-  const payload = await oauth.json();
-  return payload.access_token;
+  return (await oauth.json()).access_token;
 }
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return response({ error: "method_not_allowed" }, 405);
-
   const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   const admin = createClient(
     Deno.env.get("SUPABASE_URL")!,
@@ -90,38 +74,45 @@ Deno.serve(async (req: Request) => {
     return response({ error: "invalid_payload" }, 400);
   }
 
-  const { data: call, error: callError } = await admin
+  const { data: call } = await admin
     .from("calls")
-    .select("id, caller_id, callee_id, conversation_id, kind, status")
+    .select("id, caller_id, conversation_id, kind, status, conversations(kind,title)")
     .eq("id", callId)
     .maybeSingle();
-  if (callError || !call) return response({ error: "call_not_found" }, 404);
+  if (!call) return response({ error: "call_not_found" }, 404);
 
+  const { data: participants } = await admin
+    .from("call_participants")
+    .select("user_id,status")
+    .eq("call_id", callId);
   const requesterId = authData.user.id;
+  const participantIds = (participants ?? []).map((item) => item.user_id as string);
   const isCaller = requesterId === call.caller_id;
-  const isCallee = requesterId === call.callee_id;
-  if (!isCaller && !isCallee) return response({ error: "forbidden" }, 403);
+  if (!isCaller && !participantIds.includes(requesterId)) {
+    return response({ error: "forbidden" }, 403);
+  }
   if (event === "ring" && (!isCaller || call.status !== "ringing")) {
     return response({ error: "forbidden" }, 403);
   }
 
-  const targetId = event === "ring"
-    ? call.callee_id
-    : (isCaller ? call.callee_id : call.caller_id);
-
-  if (event === "ring") {
+  let targetIds = event === "ring"
+    ? (participants ?? []).filter((item) => item.status === "ringing").map((item) => item.user_id as string)
+    : [...participantIds, call.caller_id as string];
+  targetIds = [...new Set(targetIds)].filter((id) => id !== requesterId);
+  if (event === "ring" && targetIds.length) {
     const { data: blocked } = await admin
       .from("blocked_users")
       .select("blocker_id")
-      .eq("blocker_id", call.callee_id)
-      .eq("blocked_id", call.caller_id)
-      .maybeSingle();
-    if (blocked) return response({ delivered: 0 });
+      .in("blocker_id", targetIds)
+      .eq("blocked_id", call.caller_id);
+    const blockedIds = new Set((blocked ?? []).map((item) => item.blocker_id as string));
+    targetIds = targetIds.filter((id) => !blockedIds.has(id));
   }
+  if (!targetIds.length) return response({ delivered: 0 });
 
   const [{ data: tokens }, { data: callerProfile }] = await Promise.all([
-    admin.from("push_tokens").select("token").eq("user_id", targetId),
-    admin.from("profiles").select("full_name, username").eq("id", call.caller_id).maybeSingle(),
+    admin.from("push_tokens").select("token,user_id").in("user_id", targetIds),
+    admin.from("profiles").select("full_name,username").eq("id", call.caller_id).maybeSingle(),
   ]);
   if (!tokens?.length) return response({ delivered: 0 });
 
@@ -131,6 +122,10 @@ Deno.serve(async (req: Request) => {
   const accessToken = await createAccessToken(account);
   const callerName = callerProfile?.full_name?.trim() ||
     (callerProfile?.username ? `@${callerProfile.username}` : "Contato Nexora");
+  const conversation = call.conversations as { kind?: string; title?: string } | null;
+  const displayName = conversation?.kind === "group" && conversation.title
+    ? `${callerName} · ${conversation.title}`
+    : callerName;
   const invalidTokens: string[] = [];
   let delivered = 0;
 
@@ -139,10 +134,7 @@ Deno.serve(async (req: Request) => {
       `https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`,
       {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json",
-        },
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           message: {
             token,
@@ -150,7 +142,7 @@ Deno.serve(async (req: Request) => {
               type: event === "ring" ? "incoming_call" : "call_ended",
               call_id: call.id,
               conversation_id: call.conversation_id,
-              caller_name: callerName,
+              caller_name: displayName,
               kind: call.kind,
             },
             android: {
@@ -162,18 +154,13 @@ Deno.serve(async (req: Request) => {
         }),
       },
     );
-    if (fcm.ok) {
-      delivered += 1;
-      return;
-    }
-    const errorText = await fcm.text();
-    if (fcm.status === 404 || errorText.includes("UNREGISTERED")) {
-      invalidTokens.push(token);
+    if (fcm.ok) delivered += 1;
+    else {
+      const errorText = await fcm.text();
+      if (fcm.status === 404 || errorText.includes("UNREGISTERED")) invalidTokens.push(token);
     }
   }));
 
-  if (invalidTokens.length) {
-    await admin.from("push_tokens").delete().in("token", invalidTokens);
-  }
+  if (invalidTokens.length) await admin.from("push_tokens").delete().in("token", invalidTokens);
   return response({ delivered });
 });
