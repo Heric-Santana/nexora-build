@@ -1,3 +1,5 @@
+enum MessageDeliveryStatus { sent, delivered, read }
+
 class ChatMessage {
   const ChatMessage({
     required this.id,
@@ -13,6 +15,7 @@ class ChatMessage {
     this.attachmentSize,
     this.editedAt,
     this.deletedAt,
+    this.deliveryStatus = MessageDeliveryStatus.sent,
   });
 
   final String id;
@@ -28,8 +31,26 @@ class ChatMessage {
   final DateTime createdAt;
   final DateTime? editedAt;
   final DateTime? deletedAt;
+  final MessageDeliveryStatus deliveryStatus;
 
   bool get isDeleted => deletedAt != null;
+
+  ChatMessage copyWith({MessageDeliveryStatus? deliveryStatus}) => ChatMessage(
+        id: id,
+        conversationId: conversationId,
+        senderId: senderId,
+        type: type,
+        createdAt: createdAt,
+        body: body,
+        replyToId: replyToId,
+        attachmentPath: attachmentPath,
+        attachmentName: attachmentName,
+        attachmentMime: attachmentMime,
+        attachmentSize: attachmentSize,
+        editedAt: editedAt,
+        deletedAt: deletedAt,
+        deliveryStatus: deliveryStatus ?? this.deliveryStatus,
+      );
 
   factory ChatMessage.fromMap(Map<String, dynamic> map) {
     DateTime? optionalDate(String key) {
