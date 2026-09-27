@@ -17,24 +17,13 @@ class CallService {
   }) async {
     final userId = _client.auth.currentUser?.id;
     if (userId == null) throw StateError('Sessão não encontrada.');
-    final members = await _client
-        .from('conversation_members')
-        .select('user_id')
-        .eq('conversation_id', conversationId)
-        .neq('user_id', userId)
-        .limit(1);
-    if (members.isEmpty) throw StateError('Contato não encontrado.');
-    final row = await _client
-        .from('calls')
-        .insert({
-          'conversation_id': conversationId,
-          'caller_id': userId,
-          'callee_id': members.first['user_id'],
-          'kind': video ? 'video' : 'audio',
-        })
-        .select()
-        .single();
-    final call = NexoraCall.fromMap(row);
+    final row = await _client.rpc('start_conversation_call', params: {
+      'target_conversation_id': conversationId,
+      'call_kind': video ? 'video' : 'audio',
+    });
+    final call = NexoraCall.fromMap(
+      Map<String, dynamic>.from(row as Map),
+    );
     unawaited(_notifyCall(call.id, 'ring'));
     return call;
   }
@@ -43,13 +32,26 @@ class CallService {
     final userId = _client.auth.currentUser?.id;
     if (userId == null) return const Stream.empty();
     return _client
-        .from('calls')
-        .stream(primaryKey: ['id'])
-        .eq('callee_id', userId)
-        .map((rows) => rows
-            .map(NexoraCall.fromMap)
-            .where((call) => call.status == 'ringing')
-            .toList());
+        .from('call_participants')
+        .stream(primaryKey: ['call_id', 'user_id'])
+        .eq('user_id', userId)
+        .asyncMap((rows) async {
+          final ids = rows
+              .where((row) => row['status'] == 'ringing')
+              .map((row) => row['call_id'] as String)
+              .toList(growable: false);
+          if (ids.isEmpty) return <NexoraCall>[];
+          final calls = await _client
+              .from('calls')
+              .select()
+              .inFilter('id', ids)
+              .inFilter('status', ['ringing', 'active'])
+              .order('created_at');
+          return (calls as List<dynamic>)
+              .cast<Map<String, dynamic>>()
+              .map(NexoraCall.fromMap)
+              .toList(growable: false);
+        });
   }
 
   Stream<NexoraCall?> watchCall(String callId) => _client
@@ -74,24 +76,26 @@ class CallService {
 
   Future<void> answer(String callId) async {
     await NotificationService.instance.cancelCallNotification(callId);
-    await _client
-        .from('calls')
-        .update({'status': 'active', 'answered_at': DateTime.now().toUtc().toIso8601String()})
-        .eq('id', callId);
-    unawaited(_notifyCall(callId, 'ended'));
+    await _client.rpc('answer_conversation_call', params: {
+      'target_call_id': callId,
+    });
   }
 
-  Future<void> decline(String callId) => _finish(callId, 'declined');
-
-  Future<void> end(String callId) => _finish(callId, 'ended');
-
-  Future<void> _finish(String callId, String status) async {
+  Future<void> decline(String callId) async {
     await NotificationService.instance.cancelCallNotification(callId);
-    await _client
-        .from('calls')
-        .update({'status': status, 'ended_at': DateTime.now().toUtc().toIso8601String()})
-        .eq('id', callId);
-    unawaited(_notifyCall(callId, 'ended'));
+    await _client.rpc('decline_conversation_call', params: {
+      'target_call_id': callId,
+    });
+  }
+
+  Future<void> end(NexoraCall call) async {
+    await NotificationService.instance.cancelCallNotification(call.id);
+    final result = await _client.rpc('leave_conversation_call', params: {
+      'target_call_id': call.id,
+    });
+    if (result == true) {
+      unawaited(_notifyCall(call.id, 'ended'));
+    }
   }
 
   Future<void> _notifyCall(String callId, String event) async {
