@@ -1,0 +1,1 @@
+Build de validação do APK Nexora 0.8.0.
