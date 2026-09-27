@@ -115,7 +115,7 @@ class _CallScreenState extends State<CallScreen> {
     for (final participant in room.remoteParticipants.values) {
       for (final publication in participant.videoTrackPublications) {
         final track = publication.track;
-        if (track is VideoTrack) tracks.add(track);
+        if (track != null) tracks.add(track);
       }
     }
     return tracks;
